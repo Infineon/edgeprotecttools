@@ -30,16 +30,18 @@ class RamAppLoaderMXS22(RamAppLoader):
         self.tool = None
         self.target = None
         self.app = None
+        self.lcs = None
         self.app_status_codes = app_status_codes
         self.swd_loader = SwdLoaderMXS22
         self.serial_loader = SerialLoader
 
-    def load(self, tool, target, app, flow_name=None):
+    def load(self, tool, target, app, lcs, flow_name=None):
         """ Loads application and its input parameters into RAM """
         self.tool = tool
         self.target = target
         self.app = app
-        lcs = self.target.version_provider.get_lifecycle_stage(self.tool)
+        self.lcs = lcs
+
         if isinstance(self.tool, Dfuht) and self.serial_loader is not None:
             loader = self.serial_loader(
                 self.tool, self.target, self.app, self.app_status_codes
@@ -47,10 +49,10 @@ class RamAppLoaderMXS22(RamAppLoader):
         else:
             loader = self.swd_loader(
                 self.tool, self.target, self.app, self.app_status_codes,
-                lcs=lcs, flow_name=flow_name
+                lcs=self.lcs, flow_name=flow_name
             )
 
-        if self._lcs_compatibility_check(self.app, lcs):
+        if self._lcs_compatibility_check():
             logger.error('The RAM application cannot be executed due to '
                          'invalid lifecycle stage')
             return ProvisioningStatus.SKIPPED
@@ -60,9 +62,9 @@ class RamAppLoaderMXS22(RamAppLoader):
         """ Reset device via a reset pin """
         self.tool.reset()
 
-    def _lcs_compatibility_check(self, app, lcs):
-        if lcs not in app.allowed_lcs:
+    def _lcs_compatibility_check(self):
+        if self.lcs not in self.app.allowed_lcs:
             logger.warning("Skip programming '%s' application. The device "
-                           "lifecycle stage is %s", self.app.name, lcs)
+                           "lifecycle stage is %s", self.app.name, self.lcs)
             return True
         return False

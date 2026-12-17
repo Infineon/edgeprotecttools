@@ -350,6 +350,11 @@ def extend(align, version, header_size, slot_size, infile, outfile,
               'encrypting scheme')
 @click.option('--image-addr', type=BasedIntParamType(), default=0,
               help='Set base address of the image in the device memory.')
+@click.option('--ml-dsa-mode',
+              type=click.Choice(['hash-ml-dsa', 'pure-ml-dsa'],
+                                case_sensitive=False),
+              default='hash-ml-dsa',
+              help='ML-DSA signing mode. Default: hash-ml-dsa')
 @click.command(help='''Create a signed or unsigned image\n
                INFILE and OUTFILE are parsed as Intel HEX if the params have
                .hex extension, otherwise binary format is used''')
@@ -369,8 +374,8 @@ def sign(key, public_key_format, align, version, pad_sig, header_size,
          endian, encrypt, infile, outfile, dependencies, load_addr, hex_addr,
          erased_val, save_enctlv, security_counter, boot_record, custom_tlv,
          custom_tlv_unprotected, rom_fixed, max_align, use_random_iv,
-         image_addr, kdf=None, encryptor=None, enckey_role=None,
-         user_sha='auto'):
+         image_addr, ml_dsa_mode=None, kdf=None, encryptor=None,
+         enckey_role=None, user_sha='auto'):
 
     if confirm:
         # Confirmed but non-padded images don't make much sense, because
@@ -391,14 +396,14 @@ def sign(key, public_key_format, align, version, pad_sig, header_size,
     else:
         enckey = load_key(encrypt) if encrypt else None
         if enckey and key:
-            if ((isinstance(key, keys.ECDSA256P1) and
-                 not isinstance(enckey, keys.ECDSA256P1Public))
-               or (isinstance(key, keys.ECDSA384P1) and
-                   not isinstance(enckey, keys.ECDSA384P1Public))
-               or (isinstance(key, keys.ECDSA521P1) and
-                   not isinstance(enckey, keys.ECDSA521P1Public))
-               or (isinstance(key, keys.RSA) and
-                   not isinstance(enckey, keys.RSAPublic))):
+            if (isinstance(key, (keys.ECDSA256P1, keys.ECDSA384P1,
+                                keys.ECDSA521P1))
+                          and not isinstance(enckey, keys.ECDSA256P1Public)):
+                raise click.UsageError(
+                    "Signing and encryption must use the same type of key. "
+                    "Only ECDSA256P1 is supported for encryption.")
+            if (isinstance(key, keys.RSA)
+                    and not isinstance(enckey, keys.RSAPublic)):
                 # FIXME
                 raise click.UsageError(
                     "Signing and encryption must use the same type of key")
@@ -413,7 +418,7 @@ def sign(key, public_key_format, align, version, pad_sig, header_size,
 
     img.create(key, public_key_format, enckey, dependencies, boot_record,
                custom_tlvs, use_random_iv=use_random_iv, encryptor=encryptor,
-               user_sha=user_sha)
+               user_sha=user_sha, ml_dsa_mode=ml_dsa_mode)
     img.save(outfile, hex_addr)
 
 

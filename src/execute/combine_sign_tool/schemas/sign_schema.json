@@ -194,16 +194,18 @@
                         "type": "string"
                     },
                     "encryption-key-role": {
-                        "title": "An encryption key role",
+                        "title": "An encryption key role. XIP (same as XIP-AES-CTR): XIP encryption with AES-CTR. XIP-AES-CCM: XIP encryption with AES-CCM and a tag for every 32 bytes; the encrypted image is signed",
                         "type": "string",
                         "enum": [
                             "XIP",
+                            "XIP-AES-CTR",
+                            "XIP-AES-CCM",
                             "AES-KW",
                             "CMAC-KDF"
                         ]
                     },
                     "encryption-address": {
-                        "title": "Starting address for data encryption",
+                        "title": "Starting address for data encryption. For XIP-AES-CCM, the slot offset in the external memory",
                         "type": "string"
                     },
                     "remove-tlv": {
@@ -217,6 +219,11 @@
                             "HKDF",
                             "KBKDFCMAC"
                         ]
+                    },
+                    "random-iv": {
+                        "title": "Use random HKDF salt and AES IVs for ECIES encryption. Set to false for upstream MCUboot compatible encrypted images",
+                        "type": "boolean",
+                        "default": true
                     },
                     "protected-tlv": {
                         "title": "The custom TLV to be placed into a protected area (the signed part). Add the '0x' prefix for the value to be interpreted as an integer, otherwise it will be interpreted as a string",
@@ -269,6 +276,15 @@
                                 "value"
                             ]
                         }
+                    },
+                    "ml-dsa-mode": {
+                        "title": "The ML-DSA signature mode. Applicable values: 'pure-ml-dsa', 'hash-ml-dsa'",
+                        "type": "string",
+                        "enum": [
+                            "pure-ml-dsa",
+                            "hash-ml-dsa"
+                        ],
+                        "default": "pure-ml-dsa"
                     }
                 },
                 "required": [

@@ -59,7 +59,8 @@ class AppLoadingFlow:
             is_rma_dfu = isinstance(tool, Dfuht) and self.flow_name == 'rma'
             if is_rma_dfu:
                 app.out_results_path = None
-            status = self.target.app_loader.load(tool, self.target, app)
+            lcs = self.target.version_provider.get_lifecycle_stage(tool)
+            status = self.target.app_loader.load(tool, self.target, app, lcs)
 
             if status == ProvisioningStatus.OK:
                 if is_rma_dfu:

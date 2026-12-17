@@ -28,11 +28,11 @@ logger = logging.getLogger(__name__)
 class SwdLoaderPsocC3v2(SwdLoaderPsocC3):
     """Loads applications through the SWD port"""
 
-    def __init__(self, tool, target, app, app_status_codes):
-        super().__init__(tool, target, app, app_status_codes)
+    def __init__(self, tool, target, app, app_status_codes, lcs):
+        super().__init__(tool, target, app, app_status_codes, lcs)
         self.dlm_policy = DLMPolicy
 
-    def check_ap_config(self, dlm_path, lcs):
+    def check_ap_config(self, dlm_path):
         """Deserialize RAM app input parameters and check AP configuration"""
         status = ProvisioningStatus.OK
         if not self.target.policy_generator:

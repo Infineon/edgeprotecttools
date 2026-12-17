@@ -22,6 +22,9 @@ There are two files in the build directory needed to sign and/or encrypt the app
  - mtb-example-threadx-blinky-led_download.hex
 
 ## 2. Create Project
+Select the target that matches your device: `cyw559xx` or `cyw559xxz`.
+
+All examples in this document use `cyw559xx` by default. Replace it with `cyw559xxz` wherever that is the target for your device.
 ```bash
 $ edgeprotecttools -t cyw559xx init
 ```
@@ -167,6 +170,17 @@ $ edgeprotecttools -t cyw559xx ota-image --image ./HAL_Blinky_LED/build/APP_CYW9
 ## 11. Provision Device
 Provisioning and transferring the device to the SECURE LCS.
 ### Fill Provisioning Policy
+`provisioning_key` configures the OEM provisioning key (Kcp):
+
+- `ASSET_NO_KEY`: no Kcp is provided.
+- `ASSET_PLAIN_KEY`: Kcp is provided in the `data` field.
+- `ASSET_AUTOGEN_KEY`: Kcp is generated automatically on the device; no key data is provided in the `data` field.
+
+`code_encryption_key` configures the code-encryption key (Kce):
+
+- `ASSET_NO_KEY`: no Kce is provided.
+- `ASSET_PLAIN_KEY`: Kce is provided in the `data` field.
+
 #### For Unencrypted Application
 ```json
 {
@@ -181,7 +195,7 @@ Provisioning and transferring the device to the SECURE LCS.
   },
   "provisioning_key": {
     "type": {
-      "description": "Provisioning Key. Applicable values: ASSET_NO_KEY, ASSET_PLAIN_KEY",
+      "description": "Provisioning Key. Applicable values: ASSET_NO_KEY, ASSET_PLAIN_KEY, ASSET_AUTOGEN_KEY",
       "value": "ASSET_NO_KEY"
     },
     "data": {
@@ -219,7 +233,7 @@ Provisioning and transferring the device to the SECURE LCS.
   },
   "provisioning_key": {
     "type": {
-      "description": "Provisioning Key. Applicable values: ASSET_NO_KEY, ASSET_PLAIN_KEY",
+      "description": "Provisioning Key. Applicable values: ASSET_NO_KEY, ASSET_PLAIN_KEY, ASSET_AUTOGEN_KEY",
       "value": "ASSET_NO_KEY"
     },
     "data": {

@@ -39,7 +39,9 @@
                             "RSA3072",
                             "RSA4096",
                             "LMS",
-                            "XMSS"
+                            "XMSS",
+                            "ML-DSA",
+                            "HASH-ML-DSA"
                         ]
                     }
                 },

@@ -199,7 +199,7 @@ class SwdLoaderMXS22:
             except RuntimeError:
                 time.sleep(0.001 * self.DLM_VALIDATE_SLEEP_MS)
                 continue
-            if status != self.CYBOOT_DLM_VERIFY:
+            if status and status != self.CYBOOT_DLM_VERIFY:
                 break
         else:
             self._error_report()
@@ -217,7 +217,8 @@ class SwdLoaderMXS22:
         logger.info('Start DLM package execution')
         while time.time() < timeout:
             status = self.tool.read32(self.target.register_map.boot_dlm_status)
-            if status not in (self.CYBOOT_DLM_RUN, self.CYAPP_APP_RUNNING):
+            if status and status not in (self.CYBOOT_DLM_RUN,
+                                         self.CYAPP_APP_RUNNING):
                 break
             time.sleep(0.001 * self.DLM_EXECUTE_SLEEP_MS)
         else:

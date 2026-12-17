@@ -21,26 +21,33 @@ class MergeTool:
     @staticmethod
     def merge_hex(images, output=None, overlap='error') -> IntelHex:
         """Merges two or more different hex files into one
-        @param images: A tuple containing file paths. The files are
-        merged in the specified order
+        @param images: A list of file paths or a list of IntelHex objects. The
+        images are merged in the specified order.
         @param output: The path where to save the merged file
         @param overlap: Action on overlap of data or starting addr:
             - error: raising OverlapError;
             - ignore: ignore other data and keep current data in
                       overlapping region;
             - replace: replace data with other data in overlapping region;
-        @return IntelHex object containing merged image
+        @return New IntelHex object containing merged image
         """
         if not isinstance(images, (tuple, list)):
             raise TypeError(
-                f'Expected tuple or list, got {type(images).__name__}')
+                f'Expected tuple or list, got {type(images).__name__}'
+            )
 
         if len(images) < 2:
             raise ValueError('At least two images must be specified')
 
+        is_hex = [isinstance(image, IntelHex) for image in images]
+        if any(is_hex) and not all(is_hex):
+            raise TypeError(
+                'Images must be either all IntelHex objects or all paths'
+            )
+
         ih_orig = IntelHex(images[0])
         for image in images[1:]:
-            ih_new = IntelHex(image)
+            ih_new = image if isinstance(image, IntelHex) else IntelHex(image)
             ih_orig.merge(ih_new, overlap=overlap)
 
         if output:

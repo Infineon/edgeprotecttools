@@ -17,12 +17,15 @@ import os
 import cwt
 from cbor import cbor
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cwt.cose_key_interface import COSEKeyInterface
 from cwt.utils import to_cose_header
 
 from .bitops import number_size
+from .cose_ml_dsa import COSE_ALGORITHM_NAMES, MLDSACOSEKey
 from .key_handlers import load_private_key, load_public_key
 from .key_handlers.ec_handler import ECHandler
 from .key_handlers.rsa_handler import RSAHandler
+from .key_handlers.ml_dsa_handler import MLDSAPrivateKey, MLDSAPublicKey
 
 
 class Cose:
@@ -36,18 +39,18 @@ class Cose:
         @param kid: Key ID
         @return: Encoded and signed COSE single signer data
         """
-        if not isinstance(kid, (int, str, type(None))):
-            raise TypeError(
-                f"'kid' is of type '{type(kid).__name__}', "
-                f"'int', 'str' is expected")
+        Cose._validate_kid(kid)
 
         key = Cose._cose_key(key_path, kid=kid)
-        ctx = cwt.COSE.new()
-        encoded = ctx.encode_and_sign(
-            payload,
+        protected = {1: key.alg}
+        unprotected = {'kid': key.kid} if kid is not None else {}
+        encoded = Cose._sign(
+            payload=payload,
             key=key,
-            protected={1: key.alg},
-            unprotected={'kid': key.kid} if kid is not None else {})
+            kid=kid,
+            protected=protected,
+            unprotected=unprotected
+        )
         return encoded
 
     @staticmethod
@@ -58,16 +61,11 @@ class Cose:
         @param kids: Key IDs
         @return: Encoded and signed COSE signed data object
         """
-        ctx = cwt.COSE.new()
         signers = []
         if not kids:
             kids = (None, None)
         for key, kid in zip(keys, kids):
-            if not isinstance(kid, (int, str, type(None))):
-                raise TypeError(
-                    f"'kid' is of type '{type(kid).__name__}', "
-                    f"'int', 'str' is expected")
-
+            Cose._validate_kid(kid)
             kid = str(kid) if kid else None
             sign_key = Cose._cose_key(key, kid=kid)
             protected = {1: sign_key.alg}
@@ -77,10 +75,7 @@ class Cose:
                 protected=protected,
                 unprotected=unprotected
             ))
-        encoded = ctx.encode_and_sign(
-            payload=payload,
-            signers=signers
-        )
+        encoded = Cose._sign(payload=payload, signers=signers)
         return encoded
 
     @staticmethod
@@ -92,16 +87,12 @@ class Cose:
         @param algorithm: Signature algorithm
         @return: COSE Single Signer Data Object
         """
-        if not isinstance(kid, (int, str, type(None))):
-            raise TypeError(
-                f"'kid' is of type '{type(kid).__name__}', "
-                f"'int', 'str' is expected")
+        Cose._validate_kid(kid)
 
-        kid_encoded = Cose._cose_kid(kid)
-        kid = {4: kid_encoded} if kid is not None else {}
-        protected = cbor.dumps(to_cose_header({'alg': algorithm.upper()}))
+        unprotected = Cose._prepare_kid(kid)
+        protected = Cose._prepare_alg(algorithm)
         payload = cbor.loads(payload)
-        res = cbor.Tag(18, [protected, kid, payload[3], signature])
+        res = cbor.Tag(18, [protected, unprotected, payload[3], signature])
         data = cbor.dumps(res)
         return data
 
@@ -121,14 +112,10 @@ class Cose:
         else:
             kids = kid
         for sig, alg, kid in zip(signature, algorithm, kids):
-            if not isinstance(kid, (int, str, type(None))):
-                raise TypeError(
-                    f"'kid' is of type '{type(kid).__name__}', "
-                    f"'int', 'str' is expected")
-            kid_encoded = Cose._cose_kid(kid)
-            kid = {4: kid_encoded} if kid is not None else {}
-            protected = cbor.dumps(to_cose_header({'alg': alg.upper()}))
-            signers.append([protected, kid, sig])
+            Cose._validate_kid(kid)
+            unprotected = Cose._prepare_kid(kid)
+            protected = Cose._prepare_alg(alg)
+            signers.append([protected, unprotected, sig])
         payload = cbor.loads(payload)
         res = cbor.Tag(98, [b_protected, {}, payload[4], signers])
         data = cbor.dumps(res)
@@ -137,7 +124,7 @@ class Cose:
     @staticmethod
     def prepare_hsm_sign1(payload, algorithm):
         """Prepares COSE_Sign1 data for HSM signature"""
-        alg = cbor.dumps(to_cose_header({'alg': algorithm.upper()}))
+        alg = Cose._prepare_alg(algorithm)
         sig_structure = ['Signature1', alg, b'', payload]
         return cbor.dumps(sig_structure)
 
@@ -146,7 +133,7 @@ class Cose:
         """Prepares COSE_Sign data for HSM signature"""
         structs_to_sign = []
         for alg in algorithms:
-            alg = cbor.dumps(to_cose_header({'alg': alg}))
+            alg = Cose._prepare_alg(alg)
             sig_structure = ['Signature', b'', alg, b'', payload]
             structs_to_sign.append(cbor.dumps(sig_structure))
         return structs_to_sign
@@ -159,38 +146,42 @@ class Cose:
         @param kid: Key ID
         @return: True if verified, otherwise False
         """
-        ctx = cwt.COSE.new()
         key = Cose._cose_key(key_path, kid=kid)
         try:
-            ctx.decode(data, key)
+            Cose._verify(data=data, keys=key)
         except cwt.exceptions.VerifyError:
             return False
         return True
 
     @staticmethod
-    def _cose_key(key_path, kid=None):
+    def _validate_kid(kid):
+        """Raises TypeError if the key ID type is not supported"""
+        if not isinstance(kid, (int, str, type(None))):
+            raise TypeError(
+                f"'kid' is of type '{type(kid).__name__}', "
+                f"'int', 'str' is expected")
+
+    @staticmethod
+    def _cose_key(key_path, kid=None) -> COSEKeyInterface:
         """Gets a COSE key based on JWK, PEM, or DER"""
         kid_encoded = Cose._cose_kid(kid)
         try:
             key = load_private_key(key_path)
         except ValueError:
             key = load_public_key(key_path)
+        h = None
         if isinstance(key, (rsa.RSAPrivateKey, rsa.RSAPublicKey)):
-            alg = RSAHandler.alg(key)
-            if RSAHandler.is_private_key(key):
-                key = RSAHandler.private_pem(key)
-            else:
-                key = RSAHandler.public_pem(key)
+            h = RSAHandler
         elif isinstance(
                 key, (ec.EllipticCurvePrivateKey, ec.EllipticCurvePublicKey)):
-            alg = ECHandler.alg(key)
-            if ECHandler.is_private_key(key):
-                key = ECHandler.private_pem(key)
-            else:
-                key = ECHandler.public_pem(key)
+            h = ECHandler
+        elif isinstance(key, (MLDSAPrivateKey, MLDSAPublicKey)):
+            return MLDSACOSEKey(key, kid=kid_encoded)
         else:
             raise ValueError(f"Unsupported key type {type(key)}")
-        return cwt.COSEKey.from_pem(key, kid=kid_encoded, alg=alg)
+        alg = h.alg(key)
+        k = h.private_pem(key) if h.is_private_key(key) else h.public_pem(key)
+        return cwt.COSEKey.from_pem(k, kid=kid_encoded, alg=alg)
 
     @staticmethod
     def _cose_kid(kid=None):
@@ -211,6 +202,41 @@ class Cose:
         else:
             kid_encoded = None
         return kid_encoded
+
+    @staticmethod
+    def _prepare_alg(algorithm):
+        """Prepares COSE algorithm for HSM signature"""
+        return cbor.dumps(to_cose_header(
+            {'alg': algorithm.upper()}, algs=COSE_ALGORITHM_NAMES)
+        )
+
+    @staticmethod
+    def _prepare_kid(kid):
+        """Prepares COSE key ID for HSM signature"""
+        kid_encoded = Cose._cose_kid(kid)
+        return {4: kid_encoded} if kid is not None else {}
+
+    @staticmethod
+    def _sign1_fallback(**kwargs) -> bytes:
+        key = kwargs['key']
+        kid = kwargs.get('kid')
+        payload = kwargs['payload']
+        tbs = Cose.prepare_hsm_sign1(payload, key.name)
+        return Cose.add_signature1(tbs, key.sign(tbs), key.name, kid)
+
+    @staticmethod
+    def _sign(**kwargs) -> bytes:
+        key = kwargs.get('key')
+        if isinstance(key, MLDSACOSEKey):
+            return Cose._sign1_fallback(**kwargs)
+        kwargs.pop('kid', None)
+        ctx = cwt.COSE.new()
+        return ctx.encode_and_sign(**kwargs)
+
+    @staticmethod
+    def _verify(**kwargs) -> bytes:
+        ctx = cwt.COSE.new()
+        return ctx.decode(**kwargs)
 
     @staticmethod
     def dump(payload, output):

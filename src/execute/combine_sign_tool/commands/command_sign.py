@@ -16,6 +16,7 @@ import logging
 import os.path
 
 from ....execute.imgtool.main import get_dependencies
+from ...encryption import xip_encryptor_class, xip_role
 from ...image_signing.sign_tool import SignTool
 from .command import Command
 
@@ -60,8 +61,10 @@ class CommandSign(Command):
         'encrypt_addr': 'encryption-address',
         'remove_tlv': 'remove-tlv',
         'kdf': 'kdf',
+        'random_iv': 'random-iv',
         'prot_tlv': 'protected-tlv',
-        'tlv': 'tlv'
+        'tlv': 'tlv',
+        'ml_dsa_mode': 'ml-dsa-mode'
     }
 
     out_args_map = {
@@ -195,7 +198,7 @@ class CommandSign(Command):
                     logger.error("Argument 'decrypted' and 'signing-key' "
                                  "are mutually exclusive")
                     return False
-            else:
+            elif self._signs_plaintext():
                 if not ('output' in self.out_args
                         and 'decrypted' in self.out_args):
                     logger.error("Arguments 'output' and 'decrypted' must be "
@@ -207,6 +210,15 @@ class CommandSign(Command):
             return False
 
         return True
+
+    def _signs_plaintext(self) -> bool:
+        """Checks whether the unencrypted image is signed. With
+        XIP-AES-CCM the encrypted image is signed, so the HSM does not
+        need the unencrypted image
+        """
+        role = self.in_args.get('enckey_role', 'XIP')
+        return xip_role(role) is None \
+            or not xip_encryptor_class(role).encrypt_before_sign
 
     def execute(self) -> bool:
         """Executes the sign command"""

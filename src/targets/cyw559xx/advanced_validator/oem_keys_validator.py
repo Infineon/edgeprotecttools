@@ -29,7 +29,9 @@ class OemKeysValidator(DependencyValidator):
         code_encryption_key_data = _pp.code_encryption_key_data()
         code_encryption_key_type = _pp.code_encryption_key_type()
 
-        if provisioning_key_type == AssetType.ASSET_NO_KEY:
+        if provisioning_key_type in (
+                AssetType.ASSET_NO_KEY,
+                AssetType.ASSET_AUTOGEN_KEY):
             self._validate_empty_key(provisioning_key_data,
                                      'provisioning_key')
         else:

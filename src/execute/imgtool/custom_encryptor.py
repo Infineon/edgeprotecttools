@@ -23,6 +23,13 @@ class CustomEncryptor(metaclass=ABCMeta):
 
     plainkey = None
 
+    #: Padding added to the end of the encryption key TLV (ENCEC256)
+    enctlv_padding = b''
+
+    #: If True, the image is encrypted first and then hashed and
+    #: signed, so the signature covers the encrypted image
+    encrypt_before_sign = False
+
     @abstractmethod
     def __init__(self, **kwargs):
         """ Creates an instance of custom encryptor class """

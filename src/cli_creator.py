@@ -39,7 +39,7 @@ class CliCreator:
             if target == 'psoc_c3':
                 module_name = 'cli_psoc_c3x5'
             elif target in ('psoc_c3p8', 'psoc_c3x7', 'psoc_c3x8', 'psoc_c3x6',
-                            'psoc_c3x4', 'mammoth'):
+                            'psoc_c3x4', 'psc3sx3'):
                 module_name = 'cli_psoc_c3p8'
             else:
                 if not is_help:
@@ -54,7 +54,7 @@ class CliCreator:
                 module_name = 'cli_acw76xx'
             elif target in ('pse84', 'pse8xs2', 'pse8xs4'):
                 module_name = 'cli_pse8x'
-            elif target == 'psb3xxx':
+            elif target in ('psb3xxx', 'psb3x1x', 'psb3x2x'):
                 module_name = 'cli_psb3xxx'
             elif target in ('pse8x7s4', 'pse8x7s2', 'pse8x7ls2'):
                 module_name = 'cli_pse8x7'

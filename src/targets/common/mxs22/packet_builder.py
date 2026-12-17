@@ -19,6 +19,7 @@ from cwt.utils import to_cose_header
 
 from .enums import CoseSign1Packet
 from ....core.cose import Cose
+from ....core.cose_ml_dsa import COSE_ALGORITHM_NAMES
 
 
 class PacketBuilder:
@@ -67,7 +68,8 @@ class PacketBuilder:
         """
         _, _, b_payload = self._cose_headers(**kwargs)
         alg = kwargs.get('algorithm')
-        b_protected = cbor.dumps(to_cose_header({'alg': alg.upper()}))
+        b_protected = cbor.dumps(to_cose_header(
+            {'alg': alg.upper()}, algs=COSE_ALGORITHM_NAMES))
         kid = kwargs.get('kid')
         b_kid = str(kid).encode(encoding='utf-8') if kid else b''
         sig_structure = ['Signature1', b_protected, b_kid, b_payload]
@@ -84,7 +86,8 @@ class PacketBuilder:
         """
         map_id, unprotected, b_payload = self._cose_headers(**kwargs)
         alg = kwargs.get('algorithm')
-        b_protected = cbor.dumps(to_cose_header({'alg': alg.upper()}))
+        b_protected = cbor.dumps(to_cose_header(
+            {'alg': alg.upper()}, algs=COSE_ALGORITHM_NAMES))
         kid = kwargs.get('kid')
         b_kid = {0x4: str(kid).encode(encoding='utf-8')} if kid else {}
         b_signature = self._signature_bytes(signature)
@@ -109,7 +112,8 @@ class PacketBuilder:
         """
         _, _, b_payload = self._cose_headers(**kwargs)
         alg = kwargs.get('algorithm')
-        b_protected = cbor.dumps(to_cose_header({'alg': alg.upper()}))
+        b_protected = cbor.dumps(to_cose_header(
+            {'alg': alg.upper()}, algs=COSE_ALGORITHM_NAMES))
         kid = kwargs.get('kid')
         b_kid = str(kid).encode(encoding='utf-8') if kid else {}
         b_signature = self._signature_bytes(signature)

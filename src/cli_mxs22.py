@@ -27,6 +27,9 @@ logger = logging.getLogger(__name__)
 @main.command('create-provisioning-packet',
               help='Creates binary packet for device provisioning')
 @click.option('-p', '--policy', type=click.Path(), help='Provisioning policy')
+@click.option('-s', '--set', 'variables', required=False, nargs=2, default=(),
+              multiple=True, metavar='[variable] [value]',
+              help='Sets a value for variable interpolation')
 @click.option('-k', '--key', '--key-path', 'key', type=click.Path(),
               help='The key used to sign the provisioning packet')
 @click.option('--ifx-oem-cert', type=click.Path(),
@@ -34,7 +37,8 @@ logger = logging.getLogger(__name__)
 @click.option('--signature', type=click.Path(),
               help='The signature to add to the provisioning packet')
 @click.option('--kid', help='The ID of the key used to verify the packet')
-@click.option('--algorithm', type=click.Choice(['ES256', 'ES384', 'ES512'],
+@click.option('--algorithm', type=click.Choice(
+              ['ES256', 'ES384', 'ES512', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'],
               case_sensitive=False), help='Signature algorithm')
 @click.option('-o', '--output', type=click.Path(),
               help="The packet output file. Applicable with 'signature' only")
@@ -44,10 +48,12 @@ logger = logging.getLogger(__name__)
               help='The path to integrity exam certificate')
 @click.option('--testapps', is_flag=True, hidden=True)
 @click.option('--testapps-si', is_flag=True, hidden=True)
+@click.option('--testapps-si-dev', is_flag=True, hidden=True)
 @click.pass_context
-def cmd_create_provisioning_packet(ctx, key, policy, ifx_oem_cert, signature,
+def cmd_create_provisioning_packet(ctx, key, policy, variables, ifx_oem_cert, signature,
                                    kid, algorithm, output, revoke, testapps,
-                                   testapps_si, integrity_cert):
+                                   testapps_si, testapps_si_dev,
+                                   integrity_cert):
     """Creates device provisioning packet"""
     @process_handler()
     def process():
@@ -59,8 +65,9 @@ def cmd_create_provisioning_packet(ctx, key, policy, ifx_oem_cert, signature,
         validate_args()
 
         return ctx.obj['TOOL'].create_provisioning_packet(
-            key_path=key, kid=kid, signature=signature, output=output,
-            revoke=revoke, testapps=test_pkg_type(testapps, testapps_si),
+            key_path=key, variables=variables, kid=kid, signature=signature, output=output,
+            revoke=revoke, testapps=test_pkg_type(
+                testapps, testapps_si, testapps_si_dev),
             ifx_oem_cert=ifx_oem_cert, integrity_cert=integrity_cert,
             algorithm=algorithm)
 
@@ -72,7 +79,7 @@ def cmd_create_provisioning_packet(ctx, key, policy, ifx_oem_cert, signature,
             sys.stderr.write("Error: The '--key-path' and '--signature' options"
                              " are mutually exclusive.\n")
             sys.exit(2)
-        validate_testapps_args(testapps, testapps_si)
+        validate_testapps_args(testapps, testapps_si, testapps_si_dev)
 
     return process
 
@@ -96,19 +103,21 @@ def cmd_verify_packet(ctx, packet, key, kid):
     return process
 
 
-def test_pkg_type(testapps=False, testapps_si=False):
+def test_pkg_type(testapps=False, testapps_si=False, testapps_si_dev=False):
     """ Gets test package type based on a specified testapps flag """
     if testapps:
         return 'testapps'
     if testapps_si:
         return 'testapps_si'
+    if testapps_si_dev:
+        return 'testapps_si_dev'
     return None
 
 
-def validate_testapps_args(testapps, testapps_si):
+def validate_testapps_args(testapps, testapps_si, testapps_si_dev=False):
     """ Validates testapps options """
-    if testapps and testapps_si:
-        sys.stderr.write("The '--testapps' and '--testapps-si' options "
+    if sum((testapps, testapps_si, testapps_si_dev)) > 1:
+        sys.stderr.write("The testapps options "
                          "are mutually exclusive.\n")
         sys.exit(2)
 
@@ -211,22 +220,26 @@ def cmd_verify_image(ctx, image, cert, key, kid):
 @main.command('init', help='Initializes a new project')
 @click.option('--testapps', is_flag=True, hidden=True)
 @click.option('--testapps-si', is_flag=True, hidden=True)
+@click.option('--testapps-si-dev', is_flag=True, hidden=True)
 @click.pass_context
-def cmd_init(ctx, testapps, testapps_si):
+def cmd_init(ctx, testapps, testapps_si, testapps_si_dev):
     """Initializes a new project"""
     @process_handler()
     def process():
         if 'TOOL' not in ctx.obj:
             return False
-        validate_testapps_args(testapps, testapps_si)
-        ctx.obj['TOOL'].init(testapps=test_pkg_type(testapps, testapps_si))
+        validate_testapps_args(testapps, testapps_si, testapps_si_dev)
+        ctx.obj['TOOL'].init(
+            testapps=test_pkg_type(testapps, testapps_si, testapps_si_dev))
         return True
 
     return process
 
-
 @main.command('provision-device', help='Executes device provisioning')
 @click.option('-p', '--policy', type=click.Path(), help='Provisioning policy')
+@click.option('-s', '--set', 'variables', required=False, nargs=2, default=(),
+              multiple=True, metavar='[variable] [value]',
+              help='Sets a value for variable interpolation')
 @click.option('--key', '--key-path', 'key', type=click.Path(),
               help='The path to the private key')
 @click.option('--ifx-oem-cert', type=click.Path(),
@@ -241,11 +254,13 @@ def cmd_init(ctx, testapps, testapps_si):
               default='sysap', help='The access port used for provisioning')
 @click.option('--testapps', is_flag=True, hidden=True)
 @click.option('--testapps-si', is_flag=True, hidden=True)
+@click.option('--testapps-si-dev', is_flag=True, hidden=True)
 @click.option('--acquire/--no-acquire', 'acquire', is_flag=True, default=True,
               hidden=True, help='Device acquisition')
 @click.pass_context
-def cmd_provision_device(ctx, key, policy, ifx_oem_cert, revoke, kid, probe_id,
-                         existing_packet, ap, testapps, testapps_si, acquire):
+def cmd_provision_device(ctx, key, policy, variables, ifx_oem_cert, revoke,
+                         kid, probe_id, existing_packet, ap, testapps,
+                         testapps_si, testapps_si_dev, acquire):
     """Executes device provisioning"""
     @process_handler()
     def process():
@@ -255,11 +270,11 @@ def cmd_provision_device(ctx, key, policy, ifx_oem_cert, revoke, kid, probe_id,
         if policy:
             ctx.obj['TOOL'].policy = policy
         validate_args()
-        testapps_type = test_pkg_type(testapps, testapps_si)
+        testapps_type = test_pkg_type(testapps, testapps_si, testapps_si_dev)
 
         if not existing_packet:
             if not ctx.obj['TOOL'].create_provisioning_packet(
-                    ifx_oem_cert=ifx_oem_cert, key_path=key, revoke=revoke,
+                    ifx_oem_cert=ifx_oem_cert, key_path=key, variables=variables, revoke=revoke,
                     kid=kid, testapps=testapps_type, command='provisioning'):
                 return False
             ctx.obj['TOOL'].build_ramapp_package(
@@ -278,7 +293,7 @@ def cmd_provision_device(ctx, key, policy, ifx_oem_cert, revoke, kid, probe_id,
         if not existing_packet and not key:
             sys.stderr.write("Error: Missing option '--key'.\n")
             sys.exit(2)
-        validate_testapps_args(testapps, testapps_si)
+        validate_testapps_args(testapps, testapps_si, testapps_si_dev)
 
     return process
 
@@ -287,6 +302,9 @@ def cmd_provision_device(ctx, key, policy, ifx_oem_cert, revoke, kid, probe_id,
 @click.option('-p', '--policy', type=click.Path(), help='Reprovisioning policy')
 @click.option('--key', '--key-path', 'key', type=click.Path(),
               help='The path to the private key')
+@click.option('-s', '--set', 'variables', required=False, nargs=2, default=(),
+              multiple=True, metavar='[variable] [value]',
+              help='Sets a value for variable interpolation')
 @click.option('--kid', help='Key ID')
 @click.option('--revoke', type=click.Path(),
               help="The path to key revocation token")
@@ -298,7 +316,7 @@ def cmd_provision_device(ctx, key, policy, ifx_oem_cert, revoke, kid, probe_id,
 @click.option('--testapps', is_flag=True, hidden=True)
 @click.option('--testapps-si', is_flag=True, hidden=True)
 @click.pass_context
-def cmd_reprovision_device(ctx, key, policy, kid, probe_id, existing_packet, ap,
+def cmd_reprovision_device(ctx, key, policy,variables, kid, probe_id, existing_packet, ap,
                            revoke, testapps, testapps_si):
     """Executes device reprovisioning"""
     @process_handler()
@@ -313,7 +331,7 @@ def cmd_reprovision_device(ctx, key, policy, kid, probe_id, existing_packet, ap,
 
         if not existing_packet:
             if not ctx.obj['TOOL'].create_provisioning_packet(
-                    key_path=key, kid=kid, testapps=testapps_type,
+                    key_path=key, variables=variables, kid=kid, testapps=testapps_type,
                     revoke=revoke, command='reprovisioning'):
                 return False
             ctx.obj['TOOL'].build_ramapp_package(None, None, key=key,
@@ -477,6 +495,8 @@ def cmd_transit_to_rma(
               help='Path to the hex image')
 @click.option('--template', type=click.Path(),
               help='The path to the additional data template for images')
+@click.option('-s', '--set', 'variables', required=False, nargs=2, default=[],
+              multiple=True, metavar='[variable] [value]', help='Sets a value for variable interpolation')
 @click.option('-o', '--output', type=click.Path(), required=True,
               help='Output path')
 @click.option('--key', '--key-path', 'key', type=click.Path(), required=True,
@@ -484,13 +504,13 @@ def cmd_transit_to_rma(
 @click.option('--kid', help='Key ID')
 @click.option('--add-size/--no-add-size', default=True)
 @click.pass_context
-def multi_image_cbor(ctx, output, input_path, key, template, kid, add_size):
+def multi_image_cbor(ctx, output, input_path, key, template, variables, kid, add_size):
     """Creates a multiple images COSE packet"""
     @process_handler()
     def process():
         return ctx.obj['TOOL'].multi_image_cose(
             input_path, output, key,
-            template=template, kid=kid, add_size=add_size)
+            template=template, variables=variables, kid=kid, add_size=add_size)
 
     return process
 
@@ -502,6 +522,8 @@ def multi_image_cbor(ctx, output, input_path, key, template, kid, add_size):
               help='Path to the hex image')
 @click.option('--template', type=click.Path(),
               help='The path to the additional data template for images')
+@click.option('-s', '--set', 'variables', required=False, nargs=2, default=[],
+              multiple=True, metavar='[variable] [value]', help='Sets a value for variable interpolation')
 @click.option('-o', '--output', type=click.Path(), required=True,
               help='Output path')
 @click.option('--algorithm', required=True, type=click.Choice(
@@ -512,14 +534,14 @@ def multi_image_cbor(ctx, output, input_path, key, template, kid, add_size):
 @click.option('--kid', help='Key ID')
 @click.option('--add-size/--no-add-size', default=True)
 @click.pass_context
-def multi_image_cbor_hsm(ctx, output, input_path, template, algorithm,
+def multi_image_cbor_hsm(ctx, output, input_path, template, variables, algorithm,
                          signature, kid, add_size):
     """Creates a multiple images COSE packet for signing with HSM or
     adds the signature to packet"""
     @process_handler()
     def process():
         return ctx.obj['TOOL'].multi_image_cose(
-            input_path, output, None, template=template,
+            input_path, output, None, template=template, variables=variables,
             algorithm=algorithm, signature=signature, kid=kid,
             add_size=add_size)
 

@@ -126,6 +126,10 @@ def main(ctx, target, rev, policy, verbose, quiet, logfile_off, timestamps,
     except ValueError as e:
         logger.error(e)
         sys.exit(2)
+    finally:
+        if 'version' not in sys.argv:
+            dist_info = VersionProvider.dist_info()
+            logger.info("%s %s", dist_info['name'], dist_info['version'])
 
 
 @main.result_callback()
@@ -695,7 +699,6 @@ def cmd_version(_ctx):
 
     return process
 
-
 @main.command('hash', help='Calculates hash of a file')
 @click.option('-a', '--alg',  required=True, help='Hash algorithm',
               type=click.Choice(['SHA256', 'SHA384', "SHA512"],
@@ -796,11 +799,13 @@ def cmd_cbor2json(_ctx, image, output, offset):
 @click.option('--signature-1', type=click.Path(),
               help='Secondary signature path to add to the message')
 @click.option('--algorithm-0', type=click.Choice(
-              ['ES256', 'ES384', 'ES512', 'RS256', 'RS384'],
+              ['ES256', 'ES384', 'ES512', 'RS256', 'RS384',
+               'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'],
               case_sensitive=False), default='ES256',
               help='Primary signature algorithm')
 @click.option('--algorithm-1', type=click.Choice(
-              ['ES256', 'ES384', 'ES512', 'RS256', 'RS384'],
+              ['ES256', 'ES384', 'ES512', 'RS256', 'RS384',
+               'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'],
               case_sensitive=False), default='ES256',
               help='Secondary signature algorithm')
 @click.option('-o', '--output', type=click.Path(), required=True,
@@ -837,7 +842,8 @@ def cose_sign(ctx, input_path, output, key_0, key_1, kid_0,
 @click.option('--signature', type=click.Path(),
               help='Signature path to add to the message')
 @click.option('--algorithm', type=click.Choice(
-              ['ES256', 'ES384', 'ES512', 'RS256', 'RS384'],
+              ['ES256', 'ES384', 'ES512', 'RS256', 'RS384',
+               'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'],
               case_sensitive=False), default='ES256', help='Signature algorithm'
               )
 @click.option('-o', '--output', type=click.Path(), required=True,
@@ -1322,15 +1328,28 @@ def cmd_encrypt_aes(_ctx, cbor_input, output, key, iv, nonce, add_iv, iv_output,
               help='Removes TLV with the specified ID')
 @click.option('--enckey', type=click.Path(), help='Encryption key')
 @click.option('--enckey-role', default="XIP",
-              type=click.Choice(['XIP', 'AES-KW', 'CMAC-KDF'],
+              type=click.Choice(['XIP', 'XIP-AES-CTR', 'XIP-AES-CCM',
+                                 'AES-KW', 'CMAC-KDF'],
                                 case_sensitive=False),
-              help='Encryption key role')
+              help='Encryption key role. XIP (same as XIP-AES-CTR): XIP '
+                   'encryption with AES-CTR. XIP-AES-CCM: XIP encryption '
+                   'with AES-CCM and a 16-byte tag for every 32 bytes; '
+                   '--encrypt-addr is the slot offset in the external '
+                   'memory, and the encrypted image is signed. Default: XIP')
 @click.option('--encrypt-addr', help='Starting address for data encryption')
 @click.option('--nonce-output', type=click.Path(),
               help='The path to a file where to save the nonce')
 @click.option('--kdf', default='HKDF',
               type=click.Choice(['HKDF', 'KBKDFCMAC'], case_sensitive=False),
               help='Key derivation function name')
+@click.option('--random-iv/--no-random-iv', is_flag=True, default=True,
+              help='Use random HKDF salt and AES IVs for ECIES encryption. '
+                   'Use --no-random-iv for upstream MCUboot compatible '
+                   'encrypted images. Default: --random-iv')
+@click.option('--ml-dsa-mode',
+              type=click.Choice(['hash-ml-dsa', 'pure-ml-dsa'],
+                                case_sensitive=False), default='pure-ml-dsa',
+              help='ML-DSA signing mode. Default: pure-ml-dsa')
 @click.pass_context
 def cmd_sign_image(ctx, image, output, key, user_sha, image_config, erased_val,
                    header_size, slot_size, min_erase_size, image_version,
@@ -1339,7 +1358,7 @@ def cmd_sign_image(ctx, image, output, key, user_sha, image_config, erased_val,
                    overwrite_only, boot_record, hex_addr, load_addr, rom_fixed,
                    max_sectors, save_enctlv, dependencies, encrypt,
                    protected_tlv, tlv, remove_tlv, enckey, enckey_role,
-                   encrypt_addr, nonce_output, kdf):
+                   encrypt_addr, nonce_output, kdf, random_iv, ml_dsa_mode):
     """Signs application image"""
     @process_handler()
     def process():
@@ -1381,7 +1400,9 @@ def cmd_sign_image(ctx, image, output, key, user_sha, image_config, erased_val,
             enckey_role=enckey_role,
             encrypt_addr=encrypt_addr,
             nonce_output=nonce_output,
-            kdf=kdf
+            kdf=kdf,
+            random_iv=random_iv,
+            ml_dsa_mode=ml_dsa_mode
         )
         return result is not None
 
@@ -1475,15 +1496,24 @@ def cmd_sign_image(ctx, image, output, key, user_sha, image_config, erased_val,
               help='Removes TLV with the specified ID')
 @click.option('--enckey', type=click.Path(), help='Encryption key')
 @click.option('--enckey-role', default="XIP",
-              type=click.Choice(['XIP', 'AES-KW', 'CMAC-KDF'],
+              type=click.Choice(['XIP', 'XIP-AES-CTR', 'XIP-AES-CCM',
+                                 'AES-KW', 'CMAC-KDF'],
                                 case_sensitive=False),
-              help='Encryption key role')
+              help='Encryption key role. XIP (same as XIP-AES-CTR): XIP '
+                   'encryption with AES-CTR. XIP-AES-CCM: XIP encryption '
+                   'with AES-CCM and a 16-byte tag for every 32 bytes; '
+                   '--encrypt-addr is the slot offset in the external '
+                   'memory, and the encrypted image is signed. Default: XIP')
 @click.option('--encrypt-addr', help='Starting address for data encryption')
 @click.option('--nonce-output', type=click.Path(),
               help='The path to a file where to save the nonce')
 @click.option('--kdf', default='HKDF',
               type=click.Choice(['HKDF', 'KBKDFCMAC'], case_sensitive=False),
               help='Key derivation function name')
+@click.option('--random-iv/--no-random-iv', is_flag=True, default=True,
+              help='Use random HKDF salt and AES IVs for ECIES encryption. '
+                   'Use --no-random-iv for upstream MCUboot compatible '
+                   'encrypted images. Default: --random-iv')
 @click.pass_context
 def cmd_image_metadata(ctx, image, output, user_sha, decrypted, pubkey,
                        image_config, erased_val, header_size, slot_size,
@@ -1492,7 +1522,8 @@ def cmd_image_metadata(ctx, image, output, user_sha, decrypted, pubkey,
                        confirm, test, overwrite_only, boot_record, hex_addr,
                        load_addr, rom_fixed, max_sectors, save_enctlv,
                        dependencies, encrypt, protected_tlv, tlv, remove_tlv,
-                       enckey, enckey_role, encrypt_addr, nonce_output, kdf):
+                       enckey, enckey_role, encrypt_addr, nonce_output, kdf,
+                       random_iv):
     """Adds MCUboot metadata to a firmware image"""
     @process_handler()
     def process():
@@ -1535,12 +1566,14 @@ def cmd_image_metadata(ctx, image, output, user_sha, decrypted, pubkey,
             enckey_role=enckey_role,
             encrypt_addr=encrypt_addr,
             nonce_output=nonce_output,
-            kdf=kdf
+            kdf=kdf,
+            random_iv=random_iv
         )
         return result is not None
 
     def validate_args():
-        if encrypt and not decrypted:
+        if encrypt and not decrypted \
+                and enckey_role.upper() != 'XIP-AES-CCM':
             sys.stderr.write("If encryption is being used, the '--decrypted' "
                              "argument is required.\n")
             sys.exit(2)
@@ -1576,7 +1609,8 @@ def cmd_extract_payload(ctx, image, output):
               help='Binary file containing signature')
 @click.option('--alg', type=click.Choice(
               ['ECDSA-P256', 'ECDSA-P384', 'ECDSA-P521','RSA2048',
-               'RSA3072', 'RSA4096', 'LMS', 'XMSS'], case_sensitive=False),
+               'RSA3072', 'RSA4096', 'LMS', 'XMSS',
+               'ML-DSA', 'HASH-ML-DSA'], case_sensitive=False),
               required=True, help='Signature algorithm')
 @click.option('-o', '--output', type=click.Path(), required=True,
               help='The path where to save the image with the signature (bin)')

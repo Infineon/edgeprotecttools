@@ -19,7 +19,7 @@ class RamAppLoader(ABC):
     """Base class for class that implements loading RAM applications"""
 
     @abstractmethod
-    def load(self, tool, target, app):
+    def load(self, tool, target, app, lcs):
         """Loads RAM application into memory"""
 
     @abstractmethod

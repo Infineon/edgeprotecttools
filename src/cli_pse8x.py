@@ -420,6 +420,9 @@ def cmd_device_info(ctx, probe_id, ap):
 @main.command('create-provisioning-packet',
               help='Creates binary packet for device provisioning')
 @click.option('-p', '--policy', type=click.Path(), help='Provisioning policy')
+@click.option('-s', '--set', 'variables', required=False, nargs=2, default=(),
+              multiple=True, metavar='[variable] [value]',
+              help='Sets a value for variable interpolation')
 @click.option('-k', '--key', '--key-path', 'key', type=click.Path(),
               help='The key used to sign the provisioning packet')
 @click.option('--ifx-oem-cert', type=click.Path(),
@@ -427,7 +430,8 @@ def cmd_device_info(ctx, probe_id, ap):
 @click.option('--signature', type=click.Path(),
               help='The signature to add to the provisioning packet')
 @click.option('--kid', help='The ID of the key used to verify the packet')
-@click.option('--algorithm', type=click.Choice(['ES256', 'ES384', 'ES512'],
+@click.option('--algorithm', type=click.Choice(
+              ['ES256', 'ES384', 'ES512', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'],
               case_sensitive=False), default='ES256',
               help='Signature algorithm')
 @click.option('-o', '--output', type=click.Path(),
@@ -439,7 +443,7 @@ def cmd_device_info(ctx, probe_id, ap):
 @click.option('--testapps', is_flag=True, hidden=True)
 @click.option('--testapps-si', is_flag=True, hidden=True)
 @click.pass_context
-def cmd_create_provisioning_packet(ctx, key, policy, ifx_oem_cert, signature,
+def cmd_create_provisioning_packet(ctx, key, policy, variables, ifx_oem_cert, signature,
                                    kid, algorithm, output, revoke, testapps,
                                    testapps_si, integrity_cert):
     """Creates device provisioning packet"""
@@ -453,7 +457,7 @@ def cmd_create_provisioning_packet(ctx, key, policy, ifx_oem_cert, signature,
         validate_args()
 
         return ctx.obj['TOOL'].create_provisioning_packet(
-            key_path=key, kid=kid, signature=signature, output=output,
+            key_path=key, variables=variables, kid=kid, signature=signature, output=output,
             revoke=revoke, testapps=test_pkg_type(testapps, testapps_si),
             ifx_oem_cert=ifx_oem_cert, integrity_cert=integrity_cert,
             algorithm=algorithm)

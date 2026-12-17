@@ -38,6 +38,15 @@ class ECHandler:
         curve=ec.SECP256R1()
     ) -> EllipticCurvePublicKey:
         """ Generates an EC public key from the public numbers """
+        if curve == 'auto':
+            if len(pub) == 65:
+                curve = ec.SECP256R1()
+            elif len(pub) == 97:
+                curve = ec.SECP384R1()
+            elif len(pub) == 133:
+                curve = ec.SECP521R1()
+            else:
+                raise ValueError('Invalid public key format')
         if not isinstance(curve, (ec.SECP256R1, ec.SECP384R1, ec.SECP521R1)):
             raise TypeError(f"Unsupported curve '{type(curve)}'")
         pubkey = EllipticCurvePublicKey.from_encoded_point(curve, pub)

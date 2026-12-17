@@ -19,6 +19,7 @@ import sys
 import socket
 import signal
 import logging
+import subprocess
 import time
 
 from .openocd_server import OpenocdServer
@@ -185,6 +186,10 @@ class Openocd(ProgrammerBase):
             self.sock.close()
             self.sock = None
         if self.ocd_server.server_proc:
+            try:
+                self.ocd_server.server_proc.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                logger.debug('OpenOCD did not exit after shutdown')
             self.ocd_server.stop()
             return
         raise ValueError('Debug session is not initialized')

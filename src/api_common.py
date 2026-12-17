@@ -46,6 +46,7 @@ from .core.enums import (
 from .core.key_handlers import (
     emit_c, key_encoding_and_format, load_public_key, load_private_key)
 from .core.xmss.xmss import XMSSPrivateKey, XMSSPublicKey
+from .core.interpolate import create_interpolation_map
 from .execute.combine_sign_tool import (CommandJsonValidator,
                                         CommandProcessor,
                                         CommandGroupParser)
@@ -65,6 +66,7 @@ from .execute.combine_sign_tool.symbol_file_finder import SymbolFileFinder
 from .execute.hex_relocator import HexRelocator
 from .pkg_globals import PkgData
 from .targets import get_target_builder, print_targets, is_mxs40v1, is_mxs40sv2
+
 
 LoggingConfigurator.initialize_console_logger()
 logger = logging.getLogger(__name__)
@@ -134,6 +136,15 @@ class CommonAPI:
         self.target.policy = policy
         self.target.policy_parser.initialize(policy)
 
+    def apply_policy_interpolation(self, variables):
+        """Apply variable interpolation to the policy."""
+
+        interpolation_map = create_interpolation_map(variables)
+        self.target.policy_parser.initialize(
+            self.policy,
+            interpolation_map=interpolation_map,
+        )
+
     def build_ramapp_package(self, app, output, key=None,
                              hex_addr=None, slot_size=None, **kwargs):
         """Builds RAM application package
@@ -150,7 +161,6 @@ class CommonAPI:
 
         if not hex_addr:
             hex_addr = self.target.memory_map.DLM_BASE_ADDR
-            logger.info('Default hex address = %s', hex(hex_addr))
 
         if not slot_size:
             slot_size = self.target.memory_map.DLM_SLOT_SIZE
@@ -286,10 +296,10 @@ class CommonAPI:
         validation_status = json_validator.validate_by_schema('root')
         if validation_status != ValidationStatus.OK:
             return False
-        
-        command_group_parser.interpolate(self.__create_interpolation_map(variable))
+
+        command_group_parser.interpolate(create_interpolation_map(variable))
         cmd_groups = command_group_parser.parse()
-        
+
         if not cmd_groups:
             logger.error('%s: Parser returned an empty list of groups',
                          __name__)
@@ -348,8 +358,7 @@ class CommonAPI:
         else:
             raise ValueError(f'Hash algorithm is not supported: {alg}')
 
-        with open(path, 'rb') as f:
-            payload = f.read()
+        payload = CommonAPI.load_bin(path)
 
         h.update(payload)
         digest = h.digest()
@@ -357,11 +366,10 @@ class CommonAPI:
         if not output:
             logger.info(digest.hex())
         elif output.endswith('.bin'):
-            with open(output, 'wb') as f:
-                f.write(digest)
+            CommonAPI.save_bin(output, digest)
         else:
-            with open(output, 'w', encoding='utf-8') as f:
-                f.write(digest.hex())
+            CommonAPI.save_text(output, digest.hex())
+
 
         return digest
 
@@ -379,8 +387,7 @@ class CommonAPI:
         logger.info('Signature: %s', signature.hex())
 
         if output:
-            with open(output, 'wb') as f:
-                f.write(signature)
+            CommonAPI.save_bin(output, signature)
             logger.info("Signature saved to '%s'", os.path.abspath(output))
 
         return signature
@@ -445,8 +452,7 @@ class CommonAPI:
         serialized = p.sub(lambda x: x.group().strip('"'), serialized)
 
         if output:
-            with open(output, 'w', encoding='utf-8') as f:
-                f.write(serialized)
+            CommonAPI.save_text(output, serialized)
             logger.info("Saved to '%s'", output)
         else:
             logger.info('\n%s', serialized)
@@ -470,8 +476,7 @@ class CommonAPI:
             ihex = IntelHex(os.path.abspath(input_path))
             payload = ihex.tobinarray().tobytes()
         except (UnicodeDecodeError, TypeError, HexRecordError):
-            with open(os.path.abspath(input_path), 'rb') as f:
-                payload = f.read()
+            payload = CommonAPI.load_bin(os.path.abspath(input_path))
         key = kwargs.get('key')
         kid = kwargs.get('kid')
         signature = kwargs.get('signature')
@@ -483,14 +488,10 @@ class CommonAPI:
         else:
             alg = kwargs.get('algorithm')
             if isinstance(signature, tuple) and all(signature):
-                sigs = []
-                for sig in signature:
-                    with open(sig, 'rb') as f:
-                        sigs.append(f.read())
+                sigs = [CommonAPI.load_bin(sig) for sig in signature]
                 cose_signed = Cose.add_signature(payload, tuple(sigs), alg, kid)
             elif not isinstance(signature, (tuple, type(None))):
-                with open(signature, 'rb') as f:
-                    sig = f.read()
+                sig = CommonAPI.load_bin(signature)
                 cose_signed = Cose.add_signature1(payload, sig, alg, kid)
             elif isinstance(alg, tuple) and all(alg):
                 if alg[0] != alg[1]:
@@ -516,8 +517,7 @@ class CommonAPI:
         @param kid: Key ID
         @return: True if verification pass
         """
-        with open(os.path.abspath(input_path), 'rb') as f:
-            payload = f.read()
+        payload = CommonAPI.load_bin(os.path.abspath(input_path))
         status = Cose.verify(payload, key, kid=kid)
         if not status:
             logger.error('COSE sign verification failed')
@@ -803,16 +803,14 @@ class CommonAPI:
                     'ECDSA, RSA, X25519, LMS, XMSS, ML-DSA'
                 )
 
-            with open(output, 'w', encoding='utf-8') as f:
-                f.write(result)
+            CommonAPI.save_text(output, result)
             logger.info("Created a file '%s'", os.path.abspath(output))
 
         elif key_encoding == 'SECURE_BOOT':
             result = RSAHandler.rsa2secureboot(
                 key, kwargs.get('endian') == 'little'
             )
-            with open(output, 'w', encoding='utf-8') as f:
-                f.write(result)
+            CommonAPI.save_text(output, result)
             logger.info("Created a file '%s'", os.path.abspath(output))
 
         elif key_encoding == 'X962':
@@ -821,8 +819,7 @@ class CommonAPI:
 
             public_bytes = ECHandler.raw_format(key)
 
-            with open(output, 'wb') as f:
-                f.write(public_bytes)
+            CommonAPI.save_bin(output, public_bytes)
             logger.info("Created a file '%s'", os.path.abspath(output))
 
         elif key_encoding in ('PEM', 'DER', 'JWK'):
@@ -914,14 +911,10 @@ class CommonAPI:
             else:
                 iv = bytes.fromhex(iv[2:])
         else:
-            with open(iv, 'rb') as f:
-                iv = f.read()
+            iv = CommonAPI.load_bin(iv)
 
-        with open(image, 'rb') as f:
-            payload = f.read()
-
-        with open(key, 'rb') as f:
-            key = f.read()
+        payload = CommonAPI.load_bin(image)
+        key = CommonAPI.load_bin(key)
 
         if cipher_mode == 'ECB':
             encryptor = XipEncryptor(
@@ -932,14 +925,11 @@ class CommonAPI:
             encrypted = EncryptorAES.encrypt(payload, key, iv, cipher_mode)
         del key
 
-        with open(output, 'wb') as f:
-            f.write(iv + encrypted if add_iv else encrypted)
-
+        CommonAPI.save_bin(output, encrypted if not add_iv else iv + encrypted)
         logger.info("Saved encrypted file to '%s'", os.path.abspath(output))
 
         if iv_output:
-            with open(iv_output, 'wb') as f:
-                f.write(iv)
+            CommonAPI.save_bin(iv_output, iv)
             logger.info("Saved IV to '%s'", os.path.abspath(iv_output))
 
     def sign_image(self, image, image_id=None, **kwargs):
@@ -1103,6 +1093,9 @@ class CommonAPI:
         """Creates a packet for device provisioning
         @return: True if packet created successfully, otherwise False
         """
+        variables = kwargs.get("variables")
+        if variables:
+            self.apply_policy_interpolation(variables)
         if not self.validate_policy(**kwargs):
             return False
         ctx = ProvisioningPacketCtx(self.target.provisioning_packet_strategy)
@@ -1346,13 +1339,15 @@ class CommonAPI:
         @param ap: The access port used for communication
         @param kwargs:
                :cert: Transit to RMA certificate
+               :acquire: Indicates whether to acquire device on connect
         @return: True if success, otherwise False
         """
         status = ProvisioningStatus.FAIL
         cert = kwargs.get('cert')
         del kwargs['cert']
+        acquire = kwargs.get('acquire', True)
         if ConnectHelper.connect(self.tool, self.target,
-                                 probe_id=probe_id, ap=ap):
+                                 probe_id=probe_id, ap=ap, acquire=acquire):
             self.version_provider.log_version(self.tool)
             context = ProvisioningContext(self.target.provisioning_strategy)
             status = context.transit_to_rma(self.tool, self.target, cert,
@@ -1469,13 +1464,11 @@ class CommonAPI:
         if isinstance(public_key, str):
             public_key = SignTool.load_key(public_key)
 
-        with open(os.path.abspath(input_file), 'rb') as f:
-            data = f.read()
+        data = CommonAPI.load_bin(os.path.abspath(input_file))
 
         result = ECHandler.ecies(private_key, public_key, data, kdf, **kwargs)
 
-        with open(os.path.abspath(output_file), 'wb') as f:
-            f.write(result)
+        CommonAPI.save_bin(os.path.abspath(output_file), result)
         logger.info("Data saved to '%s'", os.path.abspath(output_file))
         return True
 
@@ -1558,15 +1551,19 @@ class CommonAPI:
         return param
 
     @staticmethod
-    def __create_interpolation_map(variable):
-        interpolation_map = {}
-        for k, v in variable:
-            if not re.fullmatch(r'\w+', k):
-                raise SyntaxError(f"Invalid variable name '{k}'. "
-                                  f"Only alphanumeric and underscore "
-                                  f"are allowed")
-            if k in interpolation_map:
-                logger.warning('Overwriting variable: %s', k)
-            interpolation_map[k] = v
-        return interpolation_map
+    def load_bin(bin_path) -> bytes:
+        """Loads binary file"""
+        with open(bin_path, 'rb') as f:
+            return f.read()
 
+    @staticmethod
+    def save_bin(bin_path, data: bytes):
+        """Saves binary file"""
+        with open(bin_path, 'wb') as f:
+            f.write(data)
+
+    @staticmethod
+    def save_text(file_path, data: str):
+        """Saves text file"""
+        with open(file_path, 'w', encoding='utf-8') as f:
+            f.write(data)

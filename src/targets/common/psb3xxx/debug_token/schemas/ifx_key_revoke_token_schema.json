@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "token_type": {
+      "const": "revoke"
+    },
+    "revoke": {
+      "type": "object",
+      "properties": {
+        "IFX_ROT_KEY": {
+          "type": "boolean"
+        },
+        "IFX_RTS_INTEGRITY_KEY": {
+          "type": "boolean"
+        },
+        "IFX_RTS_ENCRYPTION_KEY": {
+          "type": "boolean"
+        },
+        "IFX_RMA_MASTER_KEY": {
+          "type": "boolean"
+        },
+        "IFX_SUBSYS1_INTEGRITY_KEY": {
+          "type": "boolean"
+        },
+        "IFX_SUBSYS1_ENCRYPTION_KEY": {
+          "type": "boolean"
+        },
+        "IFX_SUBSYS2_INTEGRITY_KEY": {
+          "type": "boolean"
+        },
+        "IFX_SUBSYS2_ENCRYPTION_KEY": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "IFX_ROT_KEY",
+        "IFX_RTS_INTEGRITY_KEY",
+        "IFX_RTS_ENCRYPTION_KEY",
+        "IFX_RMA_MASTER_KEY",
+        "IFX_SUBSYS1_INTEGRITY_KEY",
+        "IFX_SUBSYS1_ENCRYPTION_KEY"
+      ]
+    }
+  },
+  "required": [
+    "token_type",
+    "revoke"
+  ]
+}

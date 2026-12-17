@@ -60,19 +60,19 @@ source ./venv/bin/activate
 7. Grant the write permission to all users if the Edge Protect Security Suite has been installed with root privileges:
 
 ```bash
-sudo chmod o+w /Applications/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/src
+sudo chmod o+w /Applications/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/python_package
 ```
 
 8. Install Edge Protect Tools from the sources directory:
 
 ```bash
-pip3 install --upgrade --force-reinstall /Applications/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/src
+pip3 install --upgrade --force-reinstall /Applications/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/python_package
 ```
 
 Note: If the Edge Protect Security Suite was installed for the current user only, use `~` before the `/Applications/...` path
 
 ```bash
-pip3 install --upgrade --force-reinstall ~/Applications/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/src
+pip3 install --upgrade --force-reinstall ~/Applications/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/python_package
 ```
 
 9. Install PyInstaller package version 6.14.1:
@@ -84,13 +84,13 @@ pip3 install pyinstaller==6.14.1
 10. Generate the Edge Protect Tools standalone application:
 
 ```bash
-pyinstaller /Applications/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/build/pyinstaller.spec --distpath . --log-level DEBUG
+pyinstaller /Applications/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/python_package/build/pyinstaller.spec --distpath . --log-level DEBUG
 ```
 
 Note: If the Edge Protect Security Suite was installed for the current user only, use `~` before the `/Applications/...` path
 
 ```bash
-pyinstaller ~/Applications/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/build/pyinstaller.spec --distpath . --log-level DEBUG
+pyinstaller ~/Applications/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/python_package/build/pyinstaller.spec --distpath . --log-level DEBUG
 ```
 
 11. Deactivate the virtual environment with the command:
@@ -149,13 +149,13 @@ source ./venv/bin/activate
 7. Grant the write permission to all users if the Edge Protect Security Suite has been installed with root privileges:
 
 ```bash
-sudo chmod o+w /opt/Tools/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/src
+sudo chmod o+w /opt/Tools/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/python_package
 ```
 
 8. Install Edge Protect Tools from the sources directory:
 
 ```bash
-pip3 install --upgrade --force-reinstall /opt/Tools/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/src
+pip3 install --upgrade --force-reinstall /opt/Tools/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/python_package
 ```
 
 9. Install PyInstaller package version 6.14.1:
@@ -167,7 +167,7 @@ pip3 install pyinstaller==6.14.1
 10. Generate the Edge Protect Tools standalone application:
 
 ```bash
-pyinstaller /opt/Tools/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/build/pyinstaller.spec --distpath . --log-level DEBUG
+pyinstaller /opt/Tools/ModusToolbox-Edge-Protect-Security-Suite-1.X/tools/edgeprotecttools/python_package/build/pyinstaller.spec --distpath . --log-level DEBUG
 ```
 
 11. Deactivate the virtual environment with the command:
@@ -227,13 +227,13 @@ venv\Scripts\activate
 For the current user installation of the Edge Protect Security Suite, use a command like:
 
 ```commandline
-pip install --upgrade --force-reinstall C:\Users\%USERNAME%\Infineon\Tools\ModusToolbox-Edge-Protect-Security-Suite-1.X\tools\edgeprotecttools\src
+pip install --upgrade --force-reinstall C:\Users\%USERNAME%\Infineon\Tools\ModusToolbox-Edge-Protect-Security-Suite-1.X\tools\edgeprotecttools\python_package
 ```
 
 For the installation with administrator privileges, use a command like:
 
 ```commandline
-pip install --upgrade --force-reinstall C:\Infineon\Tools\ModusToolbox-Edge-Protect-Security-Suite-1.X\tools\edgeprotecttools\src
+pip install --upgrade --force-reinstall C:\Infineon\Tools\ModusToolbox-Edge-Protect-Security-Suite-1.X\tools\edgeprotecttools\python_package
 ```
 
 8. Install PyInstaller package version 6.14.1:
@@ -247,13 +247,13 @@ pip install pyinstaller==6.14.1
 For the current user installation of the Edge Protect Security Suite, use a command like:
 
 ```commandline
-pyinstaller C:\Users\%USERNAME%\Infineon\Tools\ModusToolbox-Edge-Protect-Security-Suite-1.X\tools\edgeprotecttools\build\pyinstaller.spec --distpath . --log-level DEBUG
+pyinstaller C:\Users\%USERNAME%\Infineon\Tools\ModusToolbox-Edge-Protect-Security-Suite-1.X\tools\edgeprotecttools\python_package\build\pyinstaller.spec --distpath . --log-level DEBUG
 ```
 
 For the installation with administrator privileges, use a command like:
 
 ```commandline
-pyinstaller C:\Infineon\Tools\ModusToolbox-Edge-Protect-Security-Suite-1.X\tools\edgeprotecttools\build\pyinstaller.spec --distpath . --log-level DEBUG
+pyinstaller C:\Infineon\Tools\ModusToolbox-Edge-Protect-Security-Suite-1.X\tools\edgeprotecttools\python_package\build\pyinstaller.spec --distpath . --log-level DEBUG
 ```
 
 10. Deactivate the virtual environment with the command:

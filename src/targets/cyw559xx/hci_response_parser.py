@@ -53,12 +53,14 @@ class HCIResponseParser:
         payload = b''
         opcode = None
         command_name = None
+        chunked_response = False
         for packet in response:
             event = packet.get('event')
             packet_data = packet.get('data')
             idx = 0
             if self.event_map.get(event) == 'HCI Event':
                 logger.debug('Event_Sub_Code = %s', hex(packet_data[idx]))
+                chunked_response = True
                 idx += 1
             elif self.event_map.get(event) == 'HCI Command Complete Event':
                 opcode = int.from_bytes(packet_data[idx: idx + 2], 'little')
@@ -67,27 +69,29 @@ class HCIResponseParser:
                     'Command_Opcode = %s ("%s")', hex(opcode),
                     self.opcode_map.get(opcode))
                 idx += 2
-
-            p_offset = 0
-            if self.event_map.get(event) == 'HCI Event':
-                p_offset = packet_data[idx]
-                logger.debug('Payload Offset = %s', p_offset)
-                idx += 1
-            else:
                 status = packet_data[idx]
                 logger.debug('Status = %s', status)
                 if status in self.status_map:
                     logger.info(
                         'Status = %s (%s)', status, self.status_map.get(status))
-                idx += 2
+                idx += 1
+                if not chunked_response:
+                    payload += packet_data[idx:]
+                    continue
+                chunked_response = False
+            p_offset = packet_data[idx]
+            logger.debug('Payload Offset = %s', p_offset)
+            idx += 1
             try:
                 p_length = packet_data[idx]
             except IndexError:
                 logger.debug('Corrupted packet data')
                 return None
             logger.debug('Payload Length = %s', p_length)
-            start_data = idx + p_offset + 1
-            payload += packet_data[start_data: start_data + p_length]
+            start_data = idx + 1
+            payload = (
+                payload[:p_offset]
+                + packet_data[start_data: start_data + p_length])
 
         result = {
             'opcode': opcode,
@@ -111,15 +115,18 @@ class HCIResponseParser:
             if event_name == 'HCI Command Complete Event':
                 logger.debug('Num_HCI_Command_Packets =  %s', data[idx])
                 idx += 1
-            event_data_len = data[idx]
+            event_data_len = packet_len - (idx - 3)
             logger.debug('%s lenght %s', event_name, event_data_len)
+            packet_end = 3 + packet_len
             if event_data_len > 0:
-                packet_data = data[idx: packet_len + idx]
+                packet_data = data[idx:packet_end]
+                logger.debug('%s: %s', event_name, packet_data.hex())
                 packets.append({'event': event, 'data': packet_data})
-            data = data[idx + packet_len:]
+            data = data[packet_end:]
             if data:
                 event = int.from_bytes(data[0:2], 'big')
             else:
                 event = None
 
         return packets
+

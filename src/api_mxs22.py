@@ -170,12 +170,14 @@ class Mxs22API(CommonAPI):
         signature = kwargs.get('signature')
         if signature:
             unsigned_cert = kwargs.get('unsigned_cert')
-            self.target.debug_certificate.add_signature(
-                unsigned_cert, signature, output, **kwargs)
+            result = self.target.debug_certificate.add_signature(
+                unsigned_cert, signature, output, **kwargs
+            )
         else:
-            self.target.debug_certificate.create(template, key, kid=None,
-                                                 output=output, **kwargs)
-        return True
+            result = self.target.debug_certificate.create(
+                template, key, kid=None, output=output, **kwargs
+            )
+        return result
 
     def cose_token(self, template, key, kid=None, output=None, **kwargs):
         """Creates COSE token from the template

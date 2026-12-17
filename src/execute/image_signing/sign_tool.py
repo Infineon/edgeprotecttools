@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from pyhsslms import LmsPrivateKey
 
 from ...core.key_handlers import load_enckey
-from ..encryption import XipEncryptor
+from ..encryption import XIP_ROLES, xip_encryptor_class, xip_role
 from ...core.signtool_base import SignToolBase
 from ...core.key_handlers.ec_handler import ECHandler
 from ...core.xmss.xmss import XMSSPrivateKey
@@ -32,6 +32,9 @@ from ...execute.image_signing.image_config_parser import ImageConfigParser
 from ...pkg_globals import PkgData
 
 logger = logging.getLogger(__name__)
+
+#: AES-CCM encrypted regions must start on a 256-byte boundary
+_AES_CCM_REGION_ALIGNMENT = 0x100
 
 
 class SignTool(SignToolBase):
@@ -81,6 +84,8 @@ class SignTool(SignToolBase):
         self.nonce = None
         self.nonce_output = None
         self.kdf = None
+        self.random_iv = True
+        self.ml_dsa_mode = 'pure-ml-dsa'
 
     def initialize(self, kwargs):
         """Initializes class attributes with the keyword arguments"""
@@ -160,14 +165,90 @@ class SignTool(SignToolBase):
         if kwargs.get('nonce_output'):
             self.nonce_output = kwargs.get('nonce_output')
         self.kdf = kwargs.get('kdf')
+        if kwargs.get('random_iv') is not None:
+            self.random_iv = kwargs.get('random_iv')
+        self.ml_dsa_mode = kwargs.get('ml_dsa_mode', self.ml_dsa_mode).lower()
 
     def _validate_args(self):
         """
         Validates the integrity and correctness of arguments
         """
+        self._validate_role()
         if self.enckey_role in ('aes-kw', 'cmac-kdf') and not self.enckey:
             raise ValueError(
                 f"Missing encryption key for role '{self.enckey_role}'")
+        if not self.random_iv and self._xip_encryption_enabled():
+            raise ValueError(
+                'XIP encryption (encrypt-addr) requires random IV. '
+                'Remove --no-random-iv or --encrypt-addr')
+        if self._is_smif7_role():
+            self._validate_smif7_args()
+
+    def _is_xip_role(self) -> bool:
+        """Checks whether the encryption key role is an XIP role"""
+        return xip_role(self.enckey_role) is not None
+
+    def _is_smif7_role(self) -> bool:
+        """Checks whether the role is XIP-AES-CCM"""
+        return self._is_xip_role() and xip_role(self.enckey_role) \
+            != xip_role('xip')
+
+    def _validate_role(self):
+        """Validates the encryption key role name"""
+        if not (self._is_xip_role()
+                or self.enckey_role in ('aes-kw', 'cmac-kdf')):
+            raise ValueError(
+                f"Unsupported encryption key role '{self.enckey_role}'. "
+                f"Expected one of: {', '.join(XIP_ROLES)}, aes-kw, cmac-kdf")
+
+    def _validate_smif7_args(self):
+        """Validates the arguments for the XIP-AES-CCM role"""
+        role = self.enckey_role.upper()
+        if self.encrypt_addr is None:
+            raise ValueError(
+                f"Role '{role}' requires the encryption address: the "
+                f"slot offset in the external memory (e.g. 0x100000)")
+        if not self.encrypt:
+            raise ValueError(
+                f"Role '{role}' requires an ECDSA P-256 public "
+                f"encryption key")
+        if (self.encrypt_addr + self.header_size) % 16:
+            raise ValueError(
+                f"Encryption address + header size must be 16-byte "
+                f"aligned for role '{role}'")
+        if self.encrypt_addr % _AES_CCM_REGION_ALIGNMENT:
+            raise ValueError(
+                f"Encryption address {self.encrypt_addr:#x} must be "
+                f"{_AES_CCM_REGION_ALIGNMENT}-byte aligned for role '{role}'")
+
+    def _check_smif7_keys(self, encrypt_key):
+        """Checks the key types required for the XIP-AES-CCM role
+        @param encrypt_key: Loaded encryption key
+        """
+        role = self.enckey_role.upper()
+        if not (isinstance(encrypt_key, (ec.EllipticCurvePublicKey,
+                                         ec.EllipticCurvePrivateKey))
+                and encrypt_key.curve.name == 'secp256r1'):
+            raise ValueError(
+                f"Role '{role}' requires an ECDSA P-256 encryption key")
+        if self.key is not None and not isinstance(
+                self.key, (ec.EllipticCurvePrivateKey,
+                           ec.EllipticCurvePublicKey)):
+            raise ValueError(
+                f"Role '{role}' requires an ECDSA signing key")
+
+    def _xip_encryption_enabled(self) -> bool:
+        """Checks whether XIP encryption is used. For XIP-AES-CTR,
+        encryption address 0 means no XIP encryption
+        """
+        if not self._is_xip_role() or self.encrypt_addr is None:
+            return False
+        return bool(self.encrypt_addr) or self._is_smif7_role()
+
+    def _signs_ciphertext(self) -> bool:
+        """Checks whether the image is encrypted before it is signed"""
+        return (self._xip_encryption_enabled()
+                and xip_encryptor_class(self.enckey_role).encrypt_before_sign)
 
     def sign_image(self, image: str, **kwargs) -> Union[str, Image]:
         """Signs image. Optionally encrypts the image
@@ -202,11 +283,16 @@ class SignTool(SignToolBase):
             :remove_tlv: TLV ID list to remove
             :allow_signed: Allows signing already signed image
             :enckey: Encryption key
-            :enckey_role: Encryption key role,
-                          either 'xip', 'aes-kw' or 'cmac-kdf'
+            :enckey_role: Encryption key role: 'xip' (same as
+                          'xip-aes-ctr'), 'xip-aes-ccm', 'aes-kw' or
+                          'cmac-kdf'. For 'xip-aes-ccm', encrypt_addr
+                          is the slot offset in the external memory
             :encrypt_addr: Starting address for data encryption
             :nonce_output: The path where to save the nonce
             :kdf: Key derivation function name
+            :random_iv: Use random HKDF salt and AES IVs for ECIES
+                        encryption (default). Set False to produce the
+                        upstream MCUboot compatible ENC TLV
         @return: Either path to the signed file if 'output' argument is
         specified, otherwise the image object
         """
@@ -292,9 +378,15 @@ class SignTool(SignToolBase):
             :tlv: Non-Protected TLVs
             :remove_tlv: TLV ID list to remove
             :enckey: Encryption key
-            :enckey_role: Encryption key role, either 'xip' or 'aes-kw'
+            :enckey_role: Encryption key role: 'xip', 'xip-aes-ctr',
+                          'xip-aes-ccm', 'aes-kw' or 'cmac-kdf'. For
+                          'xip-aes-ccm' the encrypted image is signed,
+                          so the decrypted image is not saved
             :encrypt_addr: Starting address for data encryption
             :nonce_output: The path where to save the nonce
+            :random_iv: Use random HKDF salt and AES IVs for ECIES
+                        encryption (default). Set False to produce the
+                        upstream MCUboot compatible ENC TLV
         @return: Different results based on input parameters:
                   - (output, None) - if the 'output' argument is provided
                   - (output, decrypted) - if the 'output' argument is provided
@@ -309,7 +401,9 @@ class SignTool(SignToolBase):
         if self.key_path:
             self.key = self.load_public_key(self.key_path)
 
-        if self.encrypt or self.enckey:
+        signs_ciphertext = self._signs_ciphertext()
+        save_decrypted = (self.encrypt or self.enckey) and not signs_ciphertext
+        if save_decrypted:
             if not isinstance(self.output, type(self.decrypted)):
                 raise ValueError("Arguments 'output' and 'decrypted' must be "
                                  "initialized together")
@@ -321,7 +415,15 @@ class SignTool(SignToolBase):
 
         decrypted = None
 
-        if self.encrypt or self.enckey:
+        if signs_ciphertext:
+            if self.decrypted:
+                logger.warning(
+                    "Decrypted image is not saved: with role '%s' the "
+                    "encrypted image is signed", self.enckey_role.upper())
+            logger.info(
+                'The signature covers the encrypted image. Sign the '
+                'payload of this image with the HSM')
+        elif self.encrypt or self.enckey:
             if isinstance(img, Image):
                 with open(image, 'rb') as rf:
                     repl = rf.read()
@@ -383,6 +485,7 @@ class SignTool(SignToolBase):
         img = Image(image)
         if not img.has_metadata:
             raise ValueError('The image does not have metadata')
+        sig_bytes = b''
         if isinstance(signature, bytes):
             sig_bytes = signature
         else:
@@ -401,6 +504,28 @@ class SignTool(SignToolBase):
             tag = TLV_VALUES['LMS_SIG']
         elif alg == 'XMSS':
             tag = TLV_VALUES['XMSS_SIG']
+        elif alg == 'ML-DSA':
+            if len(sig_bytes) == 2420:
+                tag = TLV_VALUES['ML_DSA_44_SIG']
+            elif len(sig_bytes) == 3309:
+                tag = TLV_VALUES['ML_DSA_65_SIG']
+            elif len(sig_bytes) == 4627:
+                tag = TLV_VALUES['ML_DSA_87_SIG']
+            else:
+                raise ValueError(
+                    f'Invalid ML-DSA signature length: {len(sig_bytes)}'
+                )
+        elif alg == 'HASH-ML-DSA':
+            if len(sig_bytes) == 2420:
+                tag = TLV_VALUES['HASH_ML_DSA_44_SIG']
+            elif len(sig_bytes) == 3309:
+                tag = TLV_VALUES['HASH_ML_DSA_65_SIG']
+            elif len(sig_bytes) == 4627:
+                tag = TLV_VALUES['HASH_ML_DSA_87_SIG']
+            else:
+                raise ValueError(
+                    f'Invalid HASH-ML-DSA signature length: {len(sig_bytes)}'
+                )
         else:
             raise ValueError('Unsupported signature algorithm')
 
@@ -450,14 +575,20 @@ class SignTool(SignToolBase):
             logger.debug("Created temporary file '%s'", self.output)
 
         encryptor = None
-        if self.enckey_role == 'xip' and self.encrypt_addr:
-            encryptor = XipEncryptor(
+        if self._xip_encryption_enabled():
+            encrypt_arg = self.load_key(self.encrypt) if self.encrypt else None
+            encryptor_cls = xip_encryptor_class(self.enckey_role)
+            plainkey = self.enckey
+            if self._is_smif7_role():
+                self._check_smif7_keys(encrypt_arg)
+                plainkey = self.enckey or os.urandom(16)
+            encryptor = encryptor_cls(
                 initial_counter=self.encrypt_addr + self.header_size,
                 nonce=None,
-                plainkey=self.enckey,
-                nonce_output=self.nonce_output
+                plainkey=plainkey,
+                nonce_output=self.nonce_output,
+                region_base=self.encrypt_addr
             )
-            encrypt_arg = self.load_key(self.encrypt) if self.encrypt else None
         elif self.enckey_role in ('aes-kw', 'cmac-kdf'):
             if isinstance(self.enckey, bytes):
                 encrypt_arg = self.enckey
@@ -494,13 +625,15 @@ class SignTool(SignToolBase):
             'custom_tlv': self.prot_tlv,
             'custom_tlv_unprotected': self.tlv,
             'rom_fixed': self.rom_fixed,
-            'use_random_iv': self.encrypt is not None or encryptor is not None,
+            'use_random_iv': self.random_iv and (
+                self.encrypt is not None or encryptor is not None),
             'encrypt': encrypt_arg,
             'image_addr': self.encrypt_addr or 0,
             'encryptor': encryptor,
             'kdf': self.kdf,
             'enckey_role': self.enckey_role.lower(),
-            'user_sha': self.user_sha
+            'user_sha': self.user_sha,
+            'ml_dsa_mode': self.ml_dsa_mode
         }
 
         try:

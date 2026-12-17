@@ -59,7 +59,8 @@
                             "type": "string",
                             "enum": [
                                 "ASSET_NO_KEY",
-                                "ASSET_PLAIN_KEY"
+                                "ASSET_PLAIN_KEY",
+                                "ASSET_AUTOGEN_KEY"
                             ]
                         }
                     }

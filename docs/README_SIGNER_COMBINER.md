@@ -493,7 +493,7 @@ Inputs:
 |-----------------------|:---------------:|:-----------------:|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | file                  |     string      |     required      | Path to the file to be signed or converted into MCUboot format.                                                                                                                                                                                                                                                                                                                                                                   |
 | description           |     string      |     optional      | Description for this field.                                                                                                                                                                                                                                                                                                                                                                                                       |
-| signing-key           |     string      |     optional      | ECDSA or RSA private key used to sign the image.                                                                                                                                                                                                                                                                                                                                                                                  |
+| signing-key           |     string      |     optional      | Private key used to sign the image, including `ECDSA`, `RSA`, and `ML-DSA` keys.  |
 | sha                   |     string      |     optional      | The SHA algorithm used for image hashing. Accepted values: `sha256`, `sha384`, `sha512`, or `auto`. When set to `auto`, SHA-256 is used if no cryptographic signature is applied, or the default algorithm for the selected signature type is used. The default value is `auto`. Required for ML-DSA signature.                                                                                                                   |
 | header-size           | string, integer |     required      | MCUboot header size.                                                                                                                                                                                                                                                                                                                                                                                                              |
 | slot-size             | string, integer |     required      | Maximum slot size.                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -519,12 +519,14 @@ Inputs:
 | dependencies          |     string      |     optional      | Add dependency on another image. Format: `(<image_ID>,<image_version>), ... `.                                                                                                                                                                                                                                                                                                                                                    |
 | encryption-public-key |     string      |     optional      | ECDSA public key used to generate the symmetric key for image encryption (ECIES schema). It must be the receiver's public key.                                                                                                                                                                                                                                                                                                    |
 | encryption-secret-key |     string      |     optional      | An encryption key.                                                                                                                                                                                                                                                                                                                                                                                                                |
-| encryption-key-role   |     string      |     optional      | An encryption key role. Specifies what the key is used for: <br/>* Image Encryption: Encrypts images for decryption in the XIP mode.<br/>* Key Wrapping: Acts as a Key Encryption Key (KEK) for AES Key Wrapping (AES-KW), ensuring secure key management. <br/>* CMAC-KDF: Data Encryption Key (DEK) is derived from encryption key using CMAC-KDF algorithm <br/>Available values: `XIP`, `AES-KW`, `CMAC-KDF`. Default: `XIP`. |
-| encryption-address    |     string      |     optional      | Starting address for data encryption.                                                                                                                                                                                                                                                                                                                                                                                             |
+| encryption-key-role   |     string      |     optional      | An encryption key role. Specifies what the key is used for: <br/>* Image Encryption: Encrypts images for decryption in the XIP mode.<br/>* Key Wrapping: Acts as a Key Encryption Key (KEK) for AES Key Wrapping (AES-KW), ensuring secure key management. <br/>* CMAC-KDF: Data Encryption Key (DEK) is derived from encryption key using CMAC-KDF algorithm <br/>* `XIP` (alias of `XIP-AES-CTR`): XIP encryption for earlier SMIF crypto engines (AES counter keystream); the signature is calculated over the unencrypted image.<br/>* `XIP-AES-CCM`: AES-128 CCM with a 16-byte authentication tag stored after every 32 bytes of the image body (1.5x the size in flash); the engine returns zeros and raises an authentication-failure interrupt on a tag mismatch. The encrypted region starts at `encryption-address`, the header stays plaintext and must be a multiple of 32 bytes, the CBC-MAC key equals the image key.<br/>`XIP-AES-CCM` requires an ECDSA P-256 `encryption-public-key`, an ECDSA signing key and supports the HKDF and KBKDFCMAC key derivation functions; the image is encrypted before it is signed (the signature covers the encrypted image) and the ENCEC256 TLV is 177 bytes with HKDF or 161 bytes with KBKDFCMAC.<br/>Available values: `XIP`, `XIP-AES-CTR`, `XIP-AES-CCM`, `AES-KW`, `CMAC-KDF`. Default: `XIP`. |
+| encryption-address    |     string      |     optional      | Starting address for data encryption. With `XIP-AES-CCM` it is the 256-byte aligned offset of the primary slot in the memory device (e.g. `0x100000`), not the CPU (XIP) address. |
 | protected-tlv         |      list       |     optional      | The custom TLV to be placed into a protected area (the signed part). Add the `0x` prefix for the value to be interpreted as an `integer`, otherwise it will be interpreted as a `string`.                                                                                                                                                                                                                                         |
 | tlv                   |      list       |     optional      | The custom TLV to be placed into a non-protected area. Add the `0x` prefix for the value to be interpreted as an `integer`, otherwise it will be interpreted as a `string`.                                                                                                                                                                                                                                                       |
 | kdf                   |     string      |     optional      | Key derivation function name. Default: `HKDF`. Available values: `HKDF`, `KBKDFCMAC`.                                                                                                                                                                                                                                                                                                                                             |
+| random-iv             |     boolean     |     optional      | Use random HKDF salt and AES IVs for ECIES encryption. Default: `true`. Set to `false` for the standard ENC TLV expected by upstream MCUboot. Not supported with `encryption-address`.                                                                                                                                                                                                                                            |
 | remove-tlv            |      list       |     optional      | Removes TLV with the specified ID.                                                                                                                                                                                                                                                                                                                                                                                                |
+| ml-dsa-mode           |     string      |     optional      | The ML-DSA signing mode. Accepted values: `hash-ml-dsa` or `pure-ml-dsa`. Default: `pure-ml-dsa`. For either mode, explicitly set `sha` to `sha256`, `sha384`, or `sha512`. |
 
 
 Outputs:
@@ -534,7 +536,7 @@ Outputs:
 | description  |     string      |     optional      | Description for this field.                                                                                                                                                                                  |
 | file         |     string      |     required      | Path to the signed and/or converted to the MCUboot format image.                                                                                                                                             |
 | format       |     string      |     required      | Format of the output file. Available values: `ihex` or `bin`.                                                                                                                                                |
-| unencrypted  |     string      |     optional      | The path where to save unencrypted image payload (bin). Specify this option if the image is encrypted and provide the unencrypted image to HSM because the signature is calculated on the unencrypted data.  |
+| unencrypted  |     string      |     optional      | The path where to save unencrypted image payload (bin). Specify this option if the image is encrypted and provide the unencrypted image to HSM because the signature is calculated on the unencrypted data. Not used with the `XIP-AES-CCM` role, where the signature is calculated on the encrypted data. |
 | nonce-output |     string      |     optional      | The path to a file where to save the nonce.                                                                                                                                                                  |
 
 
@@ -584,6 +586,44 @@ Example:
 }
 ```
 
+
+For ML-DSA signing, replace the input object in the example above with:
+
+```json
+{
+    "file": "image.bin",
+    "signing-key": "ml_dsa_private.der",
+    "header-size": "0x400",
+    "slot-size": "0x20000",
+    "sha": "sha256",
+    "ml-dsa-mode": "hash-ml-dsa"
+}
+```
+
+Set `"ml-dsa-mode": "pure-ml-dsa"` to use pure ML-DSA instead. Both modes
+support `sha256`, `sha384`, and `sha512` with ML-DSA-44, ML-DSA-65, and
+ML-DSA-87 keys.
+
+For XIP encryption with AES-CCM, set `encryption-key-role` to `XIP-AES-CCM`, `encryption-public-key` to the path to the public key used to encrypt the image, and `encryption-address` to the primary slot offset in the external memory.
+
+Example of the input object:
+
+```json
+{
+    "file": "image.hex",
+    "signing-key": "ecdsa-p384-private.pem",
+    "sha": "sha384",
+    "header-size": "0x400",
+    "slot-size": "0x40000",
+    "encryption-public-key": "ecdsa-p256-public.pem",
+    "encryption-key-role": "XIP-AES-CCM",
+    "encryption-address": "0x100000",
+    "kdf": "KBKDFCMAC",
+    "random-iv": true
+}
+```
+
+The signature covers the encrypted image, so the `unencrypted` output is not needed when signing with an HSM.
 
 ### Extract payload
 

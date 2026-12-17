@@ -28,19 +28,21 @@ class RamAppLoaderMXS40Sv2(RamAppLoader):
         self.tool = None
         self.target = None
         self.app = None
+        self.lcs = None
         self.app_status_codes = app_status_codes
 
-    def load(self, tool, target, app):
+    def load(self, tool, target, app, lcs):
         """ Loads application and its input parameters into RAM """
         self.tool = tool
         self.target = target
         self.app = app
+        self.lcs = lcs
 
         if isinstance(self.tool, Dfuht):
             raise NotImplementedError('Serial interface not supported')
 
         loader = SwdLoaderMXS40SV2(
-            self.tool, self.target, self.app, self.app_status_codes
+            tool, target, app, self.app_status_codes, lcs
         )
         return loader.load()
 

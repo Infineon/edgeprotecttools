@@ -16,7 +16,6 @@ import os
 import time
 import logging
 
-from ..enums import LifecycleStage
 from .....execute.programmer.base import AP
 from .....core.enums import ProvisioningStatus
 
@@ -42,11 +41,12 @@ class SwdLoaderMXS40SV2:
     PACKET_SIZE = 0x4
     OUT_FILE_SIZE_MAX = 16384
 
-    def __init__(self, tool, target, app, app_status_codes):
+    def __init__(self, tool, target, app, app_status_codes, lcs):
         self.tool = tool
         self.target = target
         self.app = app
         self.app_status_codes = app_status_codes
+        self.lcs = lcs
 
     def load(self):
         """Loads applications"""
@@ -101,9 +101,7 @@ class SwdLoaderMXS40SV2:
 
     def load_application(self):
         """ Programs application into RAM """
-        lcs = self.target.silicon_data_reader.read_lifecycle_stage(self.tool)
-        lcs = LifecycleStage(lcs).name.upper()
-        if lcs in self.app.allowed_lcs:
+        if self.lcs in self.app.allowed_lcs:
             logger.info(
                 "Programming '%s' application at address 0x%x (%s)",
                 self.app.name, self.app.image_address, self.app.image_path)
@@ -113,7 +111,7 @@ class SwdLoaderMXS40SV2:
             status = ProvisioningStatus.OK
         else:
             logger.warning("Skip programming '%s' application. The device "
-                           "lifecycle stage is %s", self.app.name, lcs)
+                           "lifecycle stage is %s", self.app.name, self.lcs)
             status = ProvisioningStatus.SKIPPED
         return status
 

@@ -10,7 +10,7 @@
   },
   "provisioning_key": {
     "type": {
-      "description": "Provisioning Key. Applicable values: ASSET_NO_KEY, ASSET_PLAIN_KEY",
+      "description": "Provisioning Key. Applicable values: ASSET_NO_KEY, ASSET_PLAIN_KEY, ASSET_AUTOGEN_KEY",
       "value": "ASSET_NO_KEY"
     },
     "data": {

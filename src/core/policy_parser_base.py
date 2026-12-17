@@ -17,6 +17,7 @@ from json import JSONDecodeError
 from pathlib import Path
 
 from .json_helper import read_json
+from .interpolate import interpolate_data
 
 
 class PolicyParserBase:
@@ -30,10 +31,12 @@ class PolicyParserBase:
         if policy_file is not None:
             self.initialize(policy_file)
 
-    def initialize(self, policy_file):
+    def initialize(self, policy_file, interpolation_map=None):
         """Initializes parser"""
         self.policy_file = Path(policy_file).absolute()
         self.json = self.get_json(self.policy_file)
+        self.json = interpolate_data(self.json, interpolation_map)
+
         self.policy_dir = os.path.dirname(self.policy_file)
 
     @staticmethod

@@ -20,7 +20,7 @@ This package contains security tools for creating keys, creating certificates, s
 Edge Protect Tools can be used as a standalone application. The executable can be found in the `tools/edgeprotecttools/bin` directory of the Edge Protect Security Suite or Early Access Pack installation.
 
 # Installing From Sources
-Alternatively Edge Protect Tools can be installed from the sources as a Python package. The source code is located in the `tools/edgeprotecttools/src` directory of the Edge Protect Security Suite or Early Access Pack installation.
+Alternatively Edge Protect Tools can be installed from the sources as a Python package. The source code is located in the `tools/edgeprotecttools/python_package` directory of the Edge Protect Security Suite or Early Access Pack installation.
 
 Install Python on your computer. You can download it from https://www.python.org/downloads/. Set up the appropriate environment variable(s) for your operating system.
 
@@ -32,13 +32,13 @@ $ python -m pip install --upgrade pip
 ```
 Run the following command, from the Early Access Pack or Edge Protect Security Suite directory.
 ```bash
-$ python -m pip install tools/edgeprotecttools/src
+$ python -m pip install tools/edgeprotecttools/python_package
 ```
 
 ## Updating Package
 To update the already installed package, run the following command from the Early Access Pack or Edge Protect Security Suite directory.
 ```bash
-$ python -m pip install --upgrade --force-reinstall tools/edgeprotecttools/src
+$ python -m pip install --upgrade --force-reinstall tools/edgeprotecttools/python_package
 ```
 
 *Note*: There may be some pip dependency resolver errors. In most cases, these can be safely ignored.

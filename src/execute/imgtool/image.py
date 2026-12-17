@@ -96,9 +96,12 @@ TLV_VALUES = {
         'LMS_SIG': 0x100,
         'XMSS_SIG': 0x101,
         'CMAC_KDF_SALT_IV': 0x102,
-        'ML_DSA_44_SIG': 0x103,
-        'ML_DSA_65_SIG': 0x104,
-        'ML_DSA_87_SIG': 0x105,
+        'HASH_ML_DSA_44_SIG': 0x103,
+        'HASH_ML_DSA_65_SIG': 0x104,
+        'HASH_ML_DSA_87_SIG': 0x105,
+        'ML_DSA_44_SIG': 0x106,
+        'ML_DSA_65_SIG': 0x107,
+        'ML_DSA_87_SIG': 0x108,
 }
 
 TLV_SIZE = 4
@@ -488,7 +491,8 @@ class Image:
 
     def create(self, key, public_key_format, enckey, dependencies=None,
                sw_type=None, custom_tlvs=None, use_random_iv=False,
-               skip_tlv_info=False, encryptor=None, user_sha='auto'):
+               skip_tlv_info=False, encryptor=None, user_sha='auto',
+               ml_dsa_mode=None):
         self.enckey = enckey
 
         # Check what hashing algorithm should be used
@@ -499,6 +503,9 @@ class Image:
         else:
             hash_algorithm = hashlib.sha256
             hash_tlv = "SHA256"
+
+        if key is not None and hasattr(key, 'apply_settings'):
+            key.apply_settings(user_sha=user_sha, ml_dsa_mode=ml_dsa_mode)
 
         if use_random_iv:
             self.kdf_salt = os.urandom(32)
@@ -580,6 +587,20 @@ class Image:
         # This adds the header to the payload as well
         self.add_header(enckey, protected_tlv_size)
 
+        # Encrypt before signing: the image body is encrypted before
+        # the protected TLVs are added, so the hash and the signature
+        # cover the encrypted data
+        enc_tlvs = None
+        if encryptor is not None and encryptor.encrypt_before_sign:
+            if not isinstance(enckey, ecdsa.ECDSA256P1Public):
+                raise click.UsageError(
+                    'Encrypting before signing requires an ECDSA P-256 '
+                    'public encryption key')
+            enc_tlvs = self._encrypt_payload(enckey, encryptor)
+            # The encrypted body can be larger than the original one
+            # (e.g. with tags), so update the image size in the header
+            self.add_header(enckey, protected_tlv_size)
+
         prot_tlv = TLV(self.endian, TLV_PROT_INFO_MAGIC)
 
         # Protected TLVs must be added first, because they are also included
@@ -640,14 +661,6 @@ class Image:
             elif hasattr(key, 'sign_digest'):
                 sig = key.sign_digest(digest)
                 tlv.add(key.sig_tlv(), sig)
-            elif hasattr(key, 'sign_with_pre_hash'):
-                if user_sha == 'auto':
-                    raise click.UsageError(
-                        "Please specify the SHA algorithm explicitly "
-                        "using --sha option."
-                    )
-                sig = key.sign_with_pre_hash(bytes(self.payload), user_sha)
-                tlv.add(key.sig_tlv(), sig)
             else:
                 tlv.add(key.sig_tlv(), bytes(key.sig_len()))
 
@@ -656,80 +669,10 @@ class Image:
         if protected_tlv_off is not None:
             self.payload = self.payload[:protected_tlv_off]
 
-        if enckey is not None or encryptor:
-            if encryptor:
-                if not encryptor.plainkey:
-                    encryptor.plainkey = os.urandom(16)
-                plainkey = encryptor.plainkey
-            else:
-                plainkey = os.urandom(16)
-
-            if isinstance(enckey, rsa.RSAPublic):
-                cipherkey = enckey._get_public().encrypt(
-                    plainkey, padding.OAEP(
-                        mgf=padding.MGF1(algorithm=hashes.SHA256()),
-                        algorithm=hashes.SHA256(),
-                        label=None))
-                self.enctlv_len = len(cipherkey)
-                tlv.add('ENCRSA2048', cipherkey)
-            elif isinstance(enckey, (
-                    ecdsa.ECDSA256P1Public,
-                    ecdsa.ECDSA384P1Public,
-                    ecdsa.ECDSA521P1Public,
-                    x25519.X25519Public
-            )):
-                cipherkey, mac, pubk = self.ecies_hkdf(enckey, plainkey)
-                enctlv = pubk + mac + cipherkey
-                if self.kdf_salt is not None:
-                    enctlv += self.kdf_salt
-                self.enctlv_len = len(enctlv)
-                if isinstance(enckey,
-                              (ecdsa.ECDSA256P1Public,
-                               ecdsa.ECDSA384P1Public,
-                               ecdsa.ECDSA521P1Public)):
-                    tlv.add('ENCEC256', enctlv)
-                else:
-                    tlv.add('ENCX25519', enctlv)
-
-            elif isinstance(enckey, bytes):
-                if self.enckey_role == "CMAC-KDF":
-                    salt = os.urandom(16)
-                    self.enc_nonce = os.urandom(16)
-                    kdf = KBKDFCMAC(
-                        algorithm=algorithms.AES,
-                        mode=Mode.CounterMode,
-                        length=16,
-                        rlen=4,
-                        llen=4,
-                        location=CounterLocation.BeforeFixed,
-                        label=b'KBKDF_AESCMAC_v1',
-                        context=salt,
-                        fixed=None
-                    )
-                    plainkey = kdf.derive(enckey)
-                    tlv.add('CMAC_KDF_SALT_IV', salt + self.enc_nonce)
-
-                elif self.enckey_role == "AES-KW":
-                    wrapped = keywrap.aes_key_wrap(enckey, plainkey)
-                    self.enctlv_len = len(wrapped)
-                    tlv.add('ENCKW128', wrapped)
-
-                else:
-                    raise ValueError(
-                        f"Invalid Encryption Key Role: {self.enckey_role}"
-                    )
-
-            nonce = self.enc_nonce
-            img = bytes(self.payload[self.header_size:])
-            if encryptor is None:
-                cipher = Cipher(algorithms.AES(plainkey), modes.CTR(nonce),
-                                backend=default_backend())
-                encryptor = cipher.encryptor()
-                encdata = encryptor.update(img) + encryptor.finalize()
-            else:
-                encryptor.nonce = nonce
-                encdata = encryptor.encrypt(img)
-            self.payload[self.header_size:] = encdata
+        if enc_tlvs is None and (enckey is not None or encryptor):
+            enc_tlvs = self._encrypt_payload(enckey, encryptor)
+        for name, value in enc_tlvs or []:
+            tlv.add(name, value)
 
         self.payload += prot_tlv.get()
 
@@ -740,6 +683,85 @@ class Image:
             self.payload += tlv.get()
 
         self.check_trailer()
+
+    def _encrypt_payload(self, enckey, encryptor):
+        """Encrypts the image body in place and creates the key TLVs
+        @param enckey: Encryption key (public key or AES key bytes)
+        @param encryptor: Custom encryptor, or None for AES-CTR
+        @return: List of (TLV name, TLV value) pairs to add
+        """
+        enc_tlvs = []
+        if encryptor:
+            if not encryptor.plainkey:
+                encryptor.plainkey = os.urandom(16)
+            plainkey = encryptor.plainkey
+        else:
+            plainkey = os.urandom(16)
+
+        if isinstance(enckey, rsa.RSAPublic):
+            cipherkey = enckey._get_public().encrypt(
+                plainkey, padding.OAEP(
+                    mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                    algorithm=hashes.SHA256(),
+                    label=None))
+            self.enctlv_len = len(cipherkey)
+            enc_tlvs.append(('ENCRSA2048', cipherkey))
+        elif isinstance(enckey, (
+                ecdsa.ECDSA256P1Public,
+                x25519.X25519Public
+        )):
+            cipherkey, mac, pubk = self.ecies_hkdf(enckey, plainkey)
+            enctlv = pubk + mac + cipherkey
+            if self.kdf_salt is not None:
+                enctlv += self.kdf_salt
+            if encryptor is not None:
+                enctlv += encryptor.enctlv_padding
+            self.enctlv_len = len(enctlv)
+            if isinstance(enckey, ecdsa.ECDSA256P1Public):
+                enc_tlvs.append(('ENCEC256', enctlv))
+            elif isinstance(enckey, x25519.X25519Public):
+                enc_tlvs.append(('ENCX25519', enctlv))
+
+        elif isinstance(enckey, bytes):
+            if self.enckey_role == "CMAC-KDF":
+                salt = os.urandom(16)
+                self.enc_nonce = os.urandom(16)
+                kdf = KBKDFCMAC(
+                    algorithm=algorithms.AES,
+                    mode=Mode.CounterMode,
+                    length=16,
+                    rlen=4,
+                    llen=4,
+                    location=CounterLocation.BeforeFixed,
+                    label=b'KBKDF_AESCMAC_v1',
+                    context=salt,
+                    fixed=None
+                )
+                plainkey = kdf.derive(enckey)
+                enc_tlvs.append(('CMAC_KDF_SALT_IV', salt + self.enc_nonce))
+
+            elif self.enckey_role == "AES-KW":
+                wrapped = keywrap.aes_key_wrap(enckey, plainkey)
+                self.enctlv_len = len(wrapped)
+                enc_tlvs.append(('ENCKW128', wrapped))
+
+            else:
+                raise ValueError(
+                    f"Invalid Encryption Key Role: {self.enckey_role}"
+                )
+
+        nonce = self.enc_nonce
+        img = bytes(self.payload[self.header_size:])
+        if encryptor is None:
+            cipher = Cipher(algorithms.AES(plainkey), modes.CTR(nonce),
+                            backend=default_backend())
+            encryptor = cipher.encryptor()
+            encdata = encryptor.update(img) + encryptor.finalize()
+        else:
+            encryptor.nonce = nonce
+            encdata = encryptor.encrypt(img)
+        self.payload[self.header_size:] = encdata
+        return enc_tlvs
 
     def add_header(self, enckey, protected_tlv_size):
         """Install the image header."""

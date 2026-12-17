@@ -42,16 +42,17 @@ class SerialLoaderPsocC3:
     PACKET_SIZE = 0x4
     OUT_FILE_SIZE_MAX = 4096
 
-    def __init__(self, tool, target, app, app_status_codes):
+    def __init__(self, tool, target, app, app_status_codes, lcs):
         self.tool = tool
         self.target = target
         self.app = app
         self.app_status_codes = app_status_codes
+        self.lcs = lcs
 
     def load(self):
         """ Loads application and its input parameters into RAM """
 
-        if not self._is_lcs_allowed(self.app):
+        if not self._is_lcs_allowed():
             return ProvisioningStatus.SKIPPED
 
         if not self.app.dlm_path:
@@ -194,12 +195,11 @@ class SerialLoaderPsocC3:
         except KeyError:
             logger.error('Unexpected RAM app completion status 0x%x', code)
 
-    def _is_lcs_allowed(self, app):
-        lcs = self.target.version_provider.get_lifecycle_stage(self.tool)
-        if lcs in app.allowed_lcs:
+    def _is_lcs_allowed(self):
+        if self.lcs in self.app.allowed_lcs:
             return True
         logger.warning("Skip programming '%s' application. The device "
-                       "lifecycle stage is %s", self.app.name, lcs)
+                       "lifecycle stage is %s", self.app.name, self.lcs)
         return False
 
     def _is_firmware_update(self):

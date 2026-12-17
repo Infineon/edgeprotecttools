@@ -74,10 +74,14 @@ class MLDSAPublicKey(MLDSABase):
         else:
             raise ValueError(f'Invalid key length: {len(self.key)}')
 
-    def verify(self, payload, signature, hash_name):
-        return self.signature_type.verify_with_pre_hash(
-            self.key, payload, signature, hash_name, ctx=b""
+    def verify(self, payload, signature):
+        return self.signature_type.verify(
+            self.key, payload, signature, ctx=b""
         )
+
+    def verify_pure(self, payload: bytes, signature: bytes) -> bool:
+        """Verifies a pure ML-DSA signature with an empty context"""
+        return self.type.verify(self.key, payload, signature, ctx=b'')
 
     def serialize(self, encoding):
         """Serializes the public key in the specified encoding format"""
@@ -117,6 +121,11 @@ class MLDSAPrivateKey(MLDSABase):
         return self.signature_type.sign_with_pre_hash(
             self.key, payload, hash_name, ctx=b'', deterministic=False
         )
+
+    def sign_pure(self, payload: bytes, deterministic: bool = False) -> bytes:
+        """Signs the payload using pure ML-DSA with an empty context"""
+        return self.type.sign(self.key, payload, ctx=b'',
+                              deterministic=deterministic)
 
     def serialize(self, encoding):
         """Serializes the private key in the specified encoding format"""

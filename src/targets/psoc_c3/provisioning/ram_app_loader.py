@@ -17,7 +17,6 @@ import logging
 from .swd_loader import SwdLoaderPsocC3
 from .serial_loader import SerialLoaderPsocC3
 from ...common.mxs40sv2 import RamAppLoaderMXS40Sv2
-from ...common.mxs40sv2.enums import LifecycleStage
 from ....core.enums import ProvisioningStatus
 from ....execute.programmer.dfuht_wrapper import Dfuht
 
@@ -27,28 +26,26 @@ logger = logging.getLogger(__name__)
 class RamAppLoaderPsocC3(RamAppLoaderMXS40Sv2):
     """ A class that implements loading RAM application routine """
 
-    def load(self, tool, target, app):
+    def load(self, tool, target, app, lcs):
         """ Loads application and its input parameters into RAM """
         self.tool = tool
         self.target = target
         self.app = app
+        self.lcs = lcs
 
         if isinstance(self.tool, Dfuht):
             loader = SerialLoaderPsocC3(
-                self.tool, self.target, self.app, self.app_status_codes
+                tool, target, app, self.app_status_codes, lcs
             )
         else:
             loader = SwdLoaderPsocC3(
-                self.tool, self.target, self.app, self.app_status_codes
+                tool, target, app, self.app_status_codes, lcs
             )
         return loader.load()
 
     def load_application(self):
         """ Programs application into RAM """
-        lcs = self.target.silicon_data_reader.read_lifecycle_stage(self.tool)
-        lcs = LifecycleStage(lcs).name.upper()
-
-        if lcs in self.app.allowed_lcs:
+        if self.lcs in self.app.allowed_lcs:
             logger.info("Programming '%s' application at address 0x%x (%s)",
                         self.app.name, self.app.image_address,
                         self.app.image_path)
@@ -62,5 +59,5 @@ class RamAppLoaderPsocC3(RamAppLoaderMXS40Sv2):
             return ProvisioningStatus.OK
 
         logger.warning("Skip programming '%s' application. The device "
-                       "lifecycle stage is %s", self.app.name, lcs)
+                       "lifecycle stage is %s", self.app.name, self.lcs)
         return ProvisioningStatus.SKIPPED

@@ -17,6 +17,8 @@ limitations under the License.
 import hashlib
 import os
 
+from enum import Enum
+
 from .general import KeyClass
 
 from ....core.dilithium.ml_dsa import (
@@ -29,16 +31,26 @@ class MLDSAUsageError(Exception):
     """Custom exception for MLDSA usage errors."""
 
 
+class MLDSAMode(Enum):
+    HASH_ML_DSA = "hash-ml-dsa"
+    PURE_ML_DSA = "pure-ml-dsa"
+
+
 class MLDSAPublic(KeyClass):
     """
     Represents a public ML-DSA key.
     """
 
     sig_tlv_map = {
-        HASH_ML_DSA_44: "ML_DSA_44_SIG",
-        HASH_ML_DSA_65: "ML_DSA_65_SIG",
-        HASH_ML_DSA_87: "ML_DSA_87_SIG",
+        ML_DSA_44: "ML_DSA_44_SIG",
+        ML_DSA_65: "ML_DSA_65_SIG",
+        ML_DSA_87: "ML_DSA_87_SIG",
+        HASH_ML_DSA_44: "HASH_ML_DSA_44_SIG",
+        HASH_ML_DSA_65: "HASH_ML_DSA_65_SIG",
+        HASH_ML_DSA_87: "HASH_ML_DSA_87_SIG",
     }
+
+    supported_hashes = ('sha256', 'sha384', 'sha512')
 
     def __init__(self, key):
         """
@@ -46,17 +58,62 @@ class MLDSAPublic(KeyClass):
         Args: key: The public ML-DSA key object.
         """
         self.key = key
+        self.mode = None
+        self.hash_name = None
+
+    def apply_settings(self, **kwargs):
+        mode = kwargs.get('ml_dsa_mode')
+        if mode:
+            try:
+                self.mode = MLDSAMode(mode)
+            except ValueError:
+                raise MLDSAUsageError(f"Unsupported ML-DSA mode: {mode}")
+
+        hash_name = kwargs.get('user_sha', '').lower()
+        if hash_name:
+            if hash_name not in self.supported_hashes:
+                raise MLDSAUsageError(f"Unsupported hash name: {hash_name}")
+            self.hash_name = hash_name
 
     @property
     def signature_type(self):
-        if self.key.type == ML_DSA_44:
-            return HASH_ML_DSA_44
-        elif self.key.type == ML_DSA_65:
-            return HASH_ML_DSA_65
-        elif self.key.type == ML_DSA_87:
-            return HASH_ML_DSA_87
-        else:
+        if self.mode == MLDSAMode.HASH_ML_DSA:
+            if self.key.type == ML_DSA_44:
+                return HASH_ML_DSA_44
+            elif self.key.type == ML_DSA_65:
+                return HASH_ML_DSA_65
+            elif self.key.type == ML_DSA_87:
+                return HASH_ML_DSA_87
             raise MLDSAUsageError(f'Invalid key type: {self.key.key_type}')
+        elif self.mode == MLDSAMode.PURE_ML_DSA:
+            if self.key.type == ML_DSA_44:
+                return ML_DSA_44
+            elif self.key.type == ML_DSA_65:
+                return ML_DSA_65
+            elif self.key.type == ML_DSA_87:
+                return ML_DSA_87
+            raise MLDSAUsageError(f'Invalid key type: {self.key.key_type}')
+        raise MLDSAUsageError(f'Invalid ML-DSA mode: {self.mode}')
+
+    def verify(self, data, signature):
+        if self.mode == MLDSAMode.PURE_ML_DSA:
+            return self.signature_type.verify(
+                self.key.key, self._digest(data), signature
+            )
+        elif self.mode == MLDSAMode.HASH_ML_DSA:
+            return self.signature_type.verify_with_pre_hash(
+                self.key.key, data, signature, self.hash_name, ctx=b""
+            )
+        else:
+            raise MLDSAUsageError(f'Invalid ML-DSA mode: {self.mode}')
+
+    def _digest(self, data):
+        if self.hash_name in self.supported_hashes:
+            return getattr(hashlib, self.hash_name)(data).digest()
+        else:
+            raise MLDSAUsageError(
+                f"Unsupported hash name: {self.hash_name}"
+            )
 
     def _get_public(self):
         return self.key
@@ -79,11 +136,11 @@ class MLDSAPublic(KeyClass):
 
     def sig_type(self):
         if self.key.type == ML_DSA_44:
-            return "HASH_ML_DSA_44"
+            return ML_DSA_44
         elif self.key.type == ML_DSA_65:
-            return "HASH_ML_DSA_65"
+            return ML_DSA_65
         elif self.key.type == ML_DSA_87:
-            return "HASH_ML_DSA_87"
+            return ML_DSA_87
         else:
             raise MLDSAUsageError(f'Invalid key type: {self.key.key_type}')
 
@@ -96,18 +153,25 @@ class MLDSAPrivate(MLDSAPublic):
     def _get_public(self):
         return self.key.public_key()
 
-    def sign_with_pre_hash(self, payload, hash_name, deterministic=False):
+    def sign(self, payload):
         """
         Sign the given payload using the ML-DSA private key.
         Args:
             payload (bytes): The data to be signed.
-            hash_name (str): The name of the hash function to use.
-            deterministic (bool): Whether to use deterministic signing. Default is False.
         Returns:
             bytes: The signature.
         """
-        return self.signature_type.sign_with_pre_hash(
-            self.key.key, payload, hash_name,
-            ctx=b'', deterministic=deterministic
+        if self.mode not in (MLDSAMode.HASH_ML_DSA, MLDSAMode.PURE_ML_DSA):
+            raise MLDSAUsageError(f"Unsupported signing mode: {self.mode}")
+        if not self.hash_name:
+            raise MLDSAUsageError("Hash name must be specified for"
+                                  " signing with ML-DSA private key")
+        if self.mode == MLDSAMode.HASH_ML_DSA:
+            return self.signature_type.sign_with_pre_hash(
+                self.key.key, payload, self.hash_name,
+                ctx=b'', deterministic=False
+            )
+        return self.signature_type.sign(
+            self.key.key, self._digest(payload),
+            ctx=b'', deterministic=False, rnd=None
         )
-

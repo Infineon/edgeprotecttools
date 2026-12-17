@@ -24,5 +24,8 @@ class KeyValidatorMXS22(KeyValidator):
         KeyAlgorithm.ECDSA_P384,
         KeyAlgorithm.ECDSA_P521,
         KeyAlgorithm.AES128,
-        KeyAlgorithm.AES256
+        KeyAlgorithm.AES256,
+        KeyAlgorithm.ML_DSA_44,
+        KeyAlgorithm.ML_DSA_65,
+        KeyAlgorithm.ML_DSA_87
     )

@@ -33,63 +33,78 @@ class AppResultsValidator:
         """Validates out results response packet signature if signed
          and returns RAM app status code
          """
-        ctx = COSE.new()
+        response = self.results_data
+        cose_packet = response.get(CoseSign1Packet.COSE_PACKET_ID)
+        if cose_packet is None:
+            logger.info('RAM app response is unsigned')
+            return self._app_status(response)
+
         try:
-            cbor_data = cbor.loads(self.results_data)
+            cbor_data = cbor.loads(cose_packet)
             assets = cbor.loads(cbor_data.value[2])
         except Exception as exc:
             raise ValueError('Unexpected format of response data') from exc
         raw_key = assets.get(DeviceResponse.ALIAS_PUB_KEY)
         if not raw_key:
             raw_key = assets.get(DeviceResponse.DICE_DEV_ID_PUB_KEY)
-        status = int.from_bytes(assets.get(DeviceResponse.APP_STATUS), 'little')
-        dice_key = ECHandler.populate_public_key(raw_key)
-        json_key = ECHandler.public_jwk(dice_key, None)
-        cose_key = COSEKey.from_jwk(json_key)
+        status = self._app_status(assets)
         try:
             signature = cbor_data.value[3]
         except Exception as exc:
             raise ValueError('Unexpected format of response data') from exc
         if signature:
+            if not raw_key:
+                raise ValueError('Signing public key is missing from response data')
+            dice_key = ECHandler.populate_public_key(raw_key, curve='auto')
+            json_key = ECHandler.public_jwk(dice_key, None)
+            cose_key = COSEKey.from_jwk(json_key)
+            ctx = COSE.new()
             try:
-                packet = ctx.decode(self.results_data, cose_key)
+                verified_payload = ctx.decode(cose_packet, cose_key)
                 logger.info('RAM app results verification success')
             except VerifyError:
                 logger.error('RAM app results verification failed')
                 return status
             try:
-                out_res_data = cbor.loads(packet)
+                verified_response = cbor.loads(verified_payload)
             except Exception as exc:
                 raise ValueError(
                     'Unexpected format of response data') from exc
-            return int.from_bytes(
-                out_res_data.get(DeviceResponse.APP_STATUS), 'little')
-        logger.info('RAM app results packet is unsigned')
+            return self._app_status(verified_response)
+        logger.info('RAM app response is unsigned')
         return status
 
     @staticmethod
     def load_data(results_path):
-        """Loads devise response data"""
+        """Loads device response data"""
         with open(results_path, 'rb') as f:
             data = f.read()
-        app_data = None
+        size_bytes = data[:4]
+        content = data[4:]
+        expected_size = int.from_bytes(size_bytes, byteorder='little')
+        if len(size_bytes) == 4 and expected_size == len(content):
+            data = content
+            logger.debug(
+                'Size header indicates %d bytes of response data',
+                expected_size)
         try:
             app_data = cbor.loads(data)
-        except Exception:  # pylint: disable=broad-except
-            pass
+        except Exception as exc:
+            raise ValueError('Unexpected app response format') from exc
+        if not isinstance(app_data, dict):
+            raise ValueError('Unexpected app response format')
+        response = app_data.get(DeviceResponse.DEV_RSP, app_data)
+        if not isinstance(response, dict):
+            raise ValueError('Unexpected app response format')
+        return response
 
-        if int.from_bytes(data[:4], byteorder='little') == len(
-                data[4:]):
-            try:
-                app_data = cbor.loads(data[4:])
-            except Exception as exc:
-                raise ValueError(
-                    'Unexpected format of app out results data') from exc
-            logger.debug(
-                'Used out results with additional size info')
-        device_response = app_data.get(DeviceResponse.DEV_RSP)
-        results = device_response.get(CoseSign1Packet.COSE_PACKET_ID)
-        return results
+    @staticmethod
+    def _app_status(response):
+        """Return the app status from a decoded response map"""
+        status = response.get(DeviceResponse.APP_STATUS)
+        if status is None:
+            raise ValueError('App status is missing from response data')
+        return int.from_bytes(status, 'little')
 
     @staticmethod
     def print_ram_app_status(code, status_codes):

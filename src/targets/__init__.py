@@ -13,23 +13,34 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import os
+import pkgutil
 from importlib import import_module
 
 from ..pkg_globals import PkgData
 
 
+def __has_target_builder(package_path: str) -> bool:
+    """Checks whether the package contains a 'target_builder' module"""
+    return any(m.name == 'target_builder'
+               for m in pkgutil.iter_modules([package_path]))
+
+
 def __target_map() -> dict:
     """Creates a target map dynamically based on the presence of the
-    target directory.
+    target package.
     Each target is associated with a target builder. If the
-    'target_builder.py' file is found in the directory, the target module
+    'target_builder' module is found in the package, the target module
     is imported, and its local target map is retrieved. The resulting map
-    consolidates the parts from all available targets
+    consolidates the parts from all available targets.
+    The discovery relies on pkgutil instead of the file system so that
+    it also works for modules bundled into a PyInstaller archive
     """
     full_target_map = {}
     pkg_name = PkgData.package_root()
-    for entry in os.scandir(os.path.dirname(__file__)):
-        if entry.is_dir() and 'target_builder.py' in os.listdir(entry.path):
+    for entry in pkgutil.iter_modules(__path__):
+        if not entry.ispkg:
+            continue
+        if __has_target_builder(os.path.join(__path__[0], entry.name)):
             module = import_module(f'.targets.{entry.name}', package=pkg_name)
             target_map = module.target_map
             for k, v in target_map.items():
@@ -145,4 +156,9 @@ def is_cyw559xx(target):
 
 def is_psb3xxx(target):
     """Gets a value indicating whether the target is PSB3xxx"""
-    return target.lower() == 'psb3xxx'
+    return target.lower() in ('psb3xxx', 'psb3x1x', 'psb3x2x')
+
+def is_helium(target):
+    """Gets a value indicating whether the target belongs
+    to Helium platform"""
+    return target_data(target)['platform'] == 'helium'

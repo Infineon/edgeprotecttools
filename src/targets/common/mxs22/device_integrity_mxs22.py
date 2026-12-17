@@ -71,13 +71,14 @@ class DeviceIntegrityMXS22(EntranceExam):
         else:
             self.framed_text('REGIONS VALIDATION FAILED')
 
-        self.framed_text('Chain of trust verification')
-        cot = ChainOfTrust(out_assets.get('CHAIN_OF_TRUST'))
-        if cot.verify():
-            self.framed_text('Chain of trust verification passed')
-        else:
-            status = EntranceExamStatus.FAIL
-            self.framed_text('Chain of trust verification failed')
+        if out_assets.get('RESPONSE_AUTHENTICATED'):
+            self.framed_text('Chain of trust verification')
+            cot = ChainOfTrust(out_assets.get('CHAIN_OF_TRUST'))
+            if cot.verify():
+                self.framed_text('Chain of trust verification passed')
+            else:
+                status = EntranceExamStatus.FAIL
+                self.framed_text('Chain of trust verification failed')
 
         if status == EntranceExamStatus.OK:
             self.framed_text('DEVICE INTEGRITY PASSED')
@@ -172,18 +173,20 @@ class DeviceIntegrityMXS22(EntranceExam):
         apps = flow_parser.apps_by_flow('device_integrity_exam')
         cert_dir = os.path.dirname(next(iter(apps.values())))
 
-        dev_cert = None
         dev_template = self.find_integrity_cert(cert_dir, dev_id)
         if not dev_template:
-            dev_cert = os.path.join(cert_dir, f'pse84_{dev_id}.bin')
-            dev_template = os.path.join(cert_dir, f'pse84_{dev_id}.json')
+            dev_cert = os.path.join(cert_dir, f'{dev_id}.bin')
+            dev_template = os.path.join(cert_dir, f'{dev_id}.json')
+        else:
+            cert_candidate = os.path.splitext(dev_template)[0] + '.bin'
+            dev_cert = cert_candidate if os.path.isfile(cert_candidate) else None
         if self.is_json_cert(dev_template):
             return dev_template, dev_template
         return dev_cert, dev_template
 
     @staticmethod
     def find_integrity_cert(cert_dir, dev_id):
-        """Selects integrity exam certificate by the device info"""
+        """Selects an integrity exam certificate by device info or filename"""
         cert_names = [f for f in os.listdir(cert_dir) if os.path.isfile(
             os.path.join(cert_dir, f))]
         for name in cert_names:
@@ -210,6 +213,15 @@ class DeviceIntegrityMXS22(EntranceExam):
                     rev = int(rev, 0).to_bytes(1, 'big').hex()
                     if si + family + rev == dev_id:
                         return os.path.join(cert_dir, name)
+        for extension in ('.json', '.bin'):
+            name = next((item for item in sorted(cert_names)
+                         if item.endswith(f'{dev_id}{extension}')), None)
+            if name:
+                if extension == '.bin':
+                    name = os.path.splitext(name)[0] + '.json'
+                    if name not in cert_names:
+                        continue
+                return os.path.join(cert_dir, name)
         return None
 
     @staticmethod
@@ -383,7 +395,7 @@ class DeviceIntegrityMXS22(EntranceExam):
                     description = item.get('description')
                     if description:
                         info.append(f"Description: {description}")
-                    info.append(f"HASH: {itm_hash.hex()}")
+                    info.append(f'HASH: {itm_hash.hex()}')
                     break
             else:
                 status = DeviceIntegrityMXS22.hash_status(
@@ -556,15 +568,15 @@ class DeviceIntegrityMXS22(EntranceExam):
             if c_hash and t_hash:
                 if isinstance(t_hash, list):
                     for c_hash_itm, t_hash_itm in zip(c_hash, t_hash):
-                        if c_hash_itm.get('hash').hex() == t_hash_itm.get(
-                                'hash'):
+                        if c_hash_itm.get('hash').hex().lower() == str(
+                                t_hash_itm.get('hash')).lower():
                             description = t_hash_itm.get('description')
                             if description:
                                 c_hash_itm.update({'description': description})
                         else:
                             raise ValueError('Hash mismatch')
                 else:
-                    if c_hash.hex() != t_hash:
+                    if c_hash.hex().lower() != str(t_hash).lower():
                         raise ValueError('Hash mismatch')
 
             c_itm.update({'description': t_itm.get('description')})
@@ -610,67 +622,97 @@ class DeviceIntegrityMXS22(EntranceExam):
         """N/A for MXS22 platform"""
 
     @staticmethod
-    def collect_out_results(out_results, **kwargs):
-        """Collects app out_results"""
-        alias_out = kwargs.get('alias_cert')
-        device_out = kwargs.get('device_cert')
-        chain_of_trust_out = kwargs.get('chain_of_trust')
-        with open(out_results, 'rb') as f:
-            out_data = f.read()
+    def collect_out_results(out_results: str, **kwargs) -> dict:
+        """Read the response and dispatch by packet format."""
+        with open(out_results, 'rb') as response_file:
+            response = DeviceIntegrityMXS22._parse_app_results(
+                response_file.read())
 
-        dev_rsp = DeviceIntegrityMXS22._parse_app_results(out_data)
-        dev_cert = dev_rsp.get(DeviceResponse.IFX_DEVICE_CERT)[4:]
+        packet = response.get(CoseSign1Packet.COSE_PACKET_ID)
+        if packet is None:
+            return DeviceIntegrityMXS22._collect_unsigned_response(response)
+
+        return DeviceIntegrityMXS22._collect_signed_response(
+            response, packet, **kwargs)
+
+    @staticmethod
+    def _collect_unsigned_response(dev_rsp: dict) -> dict:
+        """Collect measurements without authenticating their source."""
+        nonce = dev_rsp.get(DeviceResponse.NONCE)
+        regions = dev_rsp.get(DeviceResponse.REGION_HASH)
+        if nonce is None or regions is None:
+            raise ValueError(
+                'Unexpected format of unsigned integrity response')
+
+        logger.info('Integrity exam response is unsigned')
+        return {
+            'NONCE': nonce,
+            'REGIONS': regions,
+            'RESPONSE_AUTHENTICATED': False,
+        }
+
+    @staticmethod
+    def _collect_signed_response(
+            dev_rsp: dict, packet: bytes, **kwargs) -> dict:
+        """Verify the response signature and process certificates."""
+        exam = DeviceIntegrityMXS22
+        payload = cbor.loads(cbor.loads(packet).value[2])
+        alias_key = ECHandler.populate_public_key(
+            payload.get(DeviceResponse.ALIAS_PUB_KEY))
+        verified = DeviceIntegrityMXS22._verify(
+            packet, alias_key, 'Region data')
+        if verified is None:
+            raise ValueError(
+                'Integrity response signature verification failed')
+
+        dice_key = ECHandler.populate_public_key(
+            verified.get(DeviceResponse.DICE_DEV_ID_PUB_KEY))
+
+        device_cert = dev_rsp.get(DeviceResponse.IFX_DEVICE_CERT)[4:]
         alias_cert = dev_rsp.get(DeviceResponse.ALIAS_CERT)[4:]
-        chain_of_trust = dev_rsp.get(DeviceResponse.IFX_CHAIN_OF_TRUST)[4:]
-        if chain_of_trust_out:
+        chain_data = dev_rsp.get(DeviceResponse.IFX_CHAIN_OF_TRUST)[4:]
+
+        chain_out = kwargs.get('chain_of_trust')
+        if chain_out:
             DeviceIntegrityMXS22._save_chain_of_trust(
-                chain_of_trust, chain_of_trust_out)
+                chain_data, chain_out)
 
-        certs = cbor.loads(chain_of_trust)
-        certs.append(dev_cert)
-        certs.append(alias_cert)
+        certificates = cbor.loads(chain_data)
+        certificates.extend([device_cert, alias_cert])
 
-        packet = cbor.loads(dev_rsp.get(CoseSign1Packet.COSE_PACKET_ID))
-        resp_assets = cbor.loads(packet.value[2])
-        dice_raw_key = resp_assets.get(DeviceResponse.DICE_DEV_ID_PUB_KEY)
-        dice_key = ECHandler.populate_public_key(dice_raw_key)
-        alias_raw_key = resp_assets.get(DeviceResponse.ALIAS_PUB_KEY)
-        alias_key = ECHandler.populate_public_key(alias_raw_key)
-        pkt = dev_rsp.get(CoseSign1Packet.COSE_PACKET_ID)
-        resp_itms = DeviceIntegrityMXS22._verify(pkt, alias_key, 'Region data')
-
-        dev_cert = DeviceIntegrityMXS22.process_dev_cert(dev_cert, device_out)
-        alias_cert = DeviceIntegrityMXS22.process_alias_cert(
-            alias_cert, dice_key, alias_out)
-        nonce = resp_itms.get(DeviceResponse.NONCE)
-        regions_data = resp_itms.get(DeviceResponse.REGION_HASH)
-        assets = dev_cert
-        assets.update(alias_cert)
-        assets['NONCE'] = nonce
-        assets['REGIONS'] = regions_data
-        assets['CHAIN_OF_TRUST'] = certs
+        assets = exam.process_dev_cert(
+            device_cert, kwargs.get('device_cert'))
+        assets.update(exam.process_alias_cert(
+            alias_cert, dice_key, kwargs.get('alias_cert')))
+        assets.update({
+            'NONCE': verified.get(DeviceResponse.NONCE),
+            'REGIONS': verified.get(DeviceResponse.REGION_HASH),
+            'CHAIN_OF_TRUST': certificates,
+            'RESPONSE_AUTHENTICATED': True,
+        })
 
         return assets
 
     @staticmethod
     def _parse_app_results(app_results):
-        app_data = None
+        size_bytes = app_results[:4]
+        content = app_results[4:]
+        expected_size = int.from_bytes(size_bytes, byteorder='little')
+        if len(size_bytes) == 4 and expected_size == len(content):
+            app_results = content
+            logger.debug(
+                'Size header indicates %d bytes of response data',
+                expected_size)
+
         try:
             app_data = cbor.loads(app_results)
-        except Exception:  # pylint: disable=broad-except
-            pass
+        except Exception as exc:  # pylint: disable=broad-except
+            raise ValueError(
+                'Unexpected format of app out results data') from exc
 
-        if int.from_bytes(app_results[:4], byteorder='little') == len(
-                app_results[4:]):
-            try:
-                app_data = cbor.loads(app_results[4:])
-            except Exception as exc:
-                raise ValueError(
-                    'Unexpected format of app out results data') from exc
-            logger.debug(
-                'Used integrity_exam out results with additional size info')
-
-        return app_data.get(DeviceResponse.DEV_RSP)
+        if not isinstance(app_data, dict):
+            raise ValueError('Unexpected format of app out results data')
+        return app_data.get(DeviceResponse.DEV_RSP, app_data)
 
     @staticmethod
     def _save_chain_of_trust(chain_of_trust, output):

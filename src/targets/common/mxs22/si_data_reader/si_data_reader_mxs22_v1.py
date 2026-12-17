@@ -140,13 +140,14 @@ class SiliconDataReaderMxs22V1:
     def read32(tool, addr):
         """Reading data with retry if failed"""
         attempt = 1
-        timeout = 5
+        timeout = 20
         start_time = time.time()
         while (time.time() - start_time) <= timeout:
             try:
                 data = tool.read32(addr)
             except RuntimeError:
                 logger.debug("Attempt to read failed %d", attempt)
+                time.sleep(0.5)
             else:
                 return data
             attempt += 1

@@ -28,7 +28,7 @@ class RamAppLoaderCYW559xx(RamAppLoader):
         self.target = None
         self.app = None
 
-    def load(self, tool, target, app):
+    def load(self, tool, target, app, _lcs=None):
         """ Loads application into RAM """
         self.tool = tool
         self.target = target

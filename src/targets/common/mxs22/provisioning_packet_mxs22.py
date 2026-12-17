@@ -184,6 +184,7 @@ class ProvisioningPacketMXS22(ProvisioningPacketStrategy):
             if not input_params:
                 input_params = app.in_params_path
             hex_addr = app.image_address
+        logger.info('Hex start address = %s', hex(int(str(hex_addr), 0)))
         output = os.path.abspath(output) if output else None
         package = RamAppPackageMXS22(app_path, input_params=input_params)
         self.sign_save_dlm(package, output, key, hex_addr)

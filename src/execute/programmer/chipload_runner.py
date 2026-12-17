@@ -20,7 +20,9 @@ import platform
 import serial
 
 from ...core.mtb_tools_discovery import mtb_tool_dir
-from ...execute.programmer.hci_commands import OPCode, OPResponse
+from ...execute.programmer.hci_commands import (
+    HCI_FAILURE_MESSAGES, OPCode, OPResponse,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +50,6 @@ class ChipLoadRunner:
             raise ValueError(f'Unsupported OS platform: {os_name}')
 
         if not self.tool_path:
-            logger.info('Tool auto-discovery applied')
             self.tool_path = mtb_tool_dir('chipload')
 
         if os.path.isdir(self.tool_path):
@@ -165,8 +166,12 @@ class ChipLoadRunner:
             logger.debug('Response: %s', received.hex())
         if exp_result and received != exp_result:
             self.serial.close()
-            logger.error('Unexpected HCI response')
-            logger.error('Unknown device state')
+            error_message = HCI_FAILURE_MESSAGES.get(received.hex())
+            if error_message:
+                logger.error(error_message)
+            else:
+                logger.error('Unexpected HCI response')
+                logger.error('Unknown device state')
             return False
         return received
 

@@ -24,6 +24,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa, padding, utils
 from intelhex import IntelHex
 from pyhsslms import LmsPublicKey
 
+from ..imgtool.keys.ml_dsa import MLDSAMode, MLDSAPublic
 from ..imgtool.image import (
     Image as ImgtoolImage,
     STRUCT_ENDIAN_DICT,
@@ -35,7 +36,6 @@ from ..imgtool.image import (
     TLV_INFO_SIZE
 )
 from ..imgtool.version import SemiSemVersion
-from ...core.dilithium.ml_dsa import ML_DSA_44, ML_DSA_65, ML_DSA_87
 from ...core.xmss.xmss import XMSSPublicKey
 from ...core.key_handlers.ml_dsa_handler import MLDSAPublicKey
 
@@ -148,6 +148,9 @@ class Image:
                            TLV_VALUES['ECDSASIG'],
                            TLV_VALUES['LMS_SIG'],
                            TLV_VALUES['XMSS_SIG'],
+                           TLV_VALUES['HASH_ML_DSA_44_SIG'],
+                           TLV_VALUES['HASH_ML_DSA_65_SIG'],
+                           TLV_VALUES['HASH_ML_DSA_87_SIG'],
                            TLV_VALUES['ML_DSA_44_SIG'],
                            TLV_VALUES['ML_DSA_65_SIG'],
                            TLV_VALUES['ML_DSA_87_SIG']]:
@@ -426,26 +429,45 @@ class Image:
             raise InvalidSignature('Invalid image signature')
 
     def _verify_ml_dsa_signature(self, key):
-        sig_tlv_map = {
-            ML_DSA_44: "ML_DSA_44_SIG",
-            ML_DSA_65: "ML_DSA_65_SIG",
-            ML_DSA_87: "ML_DSA_87_SIG",
-        }
+        """Verifies image with the ML-DSA key"""
+        pure_ml_dsa_sig = (
+            'ML_DSA_44_SIG',
+            'ML_DSA_65_SIG',
+            'ML_DSA_87_SIG'
+        )
+
+        hash_ml_dsa_sig = (
+            'HASH_ML_DSA_44_SIG',
+            'HASH_ML_DSA_65_SIG',
+            'HASH_ML_DSA_87_SIG'
+        )
+
+        supported_hashes = ('SHA256', 'SHA384', 'SHA512')
 
         try:
-            idx, sig = [(i, x) for i, x in enumerate(self.tlv)
-                        if x.tag == TLV_VALUES[sig_tlv_map[key.type]]][0]
+            idx, sig = [
+                (i, x) for i, x in enumerate(self.tlv)
+                if x.tag in tuple(
+                    self._tlv_values(*(pure_ml_dsa_sig + hash_ml_dsa_sig))
+                )
+            ][0]
         except IndexError as e:
             raise LookupError(
                 f"Cannot find ML-DSA signature in '{self.image_path}'") from e
 
+        mode = None
+        if sig.tag in self._tlv_values(*pure_ml_dsa_sig):
+            mode = MLDSAMode.PURE_ML_DSA
+            logger.debug('ML-DSA signature mode: PURE_ML_DSA')
+        elif sig.tag in self._tlv_values(*hash_ml_dsa_sig):
+            mode = MLDSAMode.HASH_ML_DSA
+            logger.debug('ML-DSA signature mode: HASH_ML_DSA')
+        else:
+            raise InvalidSignature('ML-DSA signature TLV is not found')
+
         sig = bytes(sig.value)
 
-        hash_map = {
-            TLV_VALUES['SHA256']: "SHA256",
-            TLV_VALUES['SHA384']: "SHA384",
-            TLV_VALUES['SHA512']: "SHA512",
-        }
+        hash_map = {TLV_VALUES[h]: h for h in supported_hashes}
 
         for tlv in reversed(self.tlv[:idx]):
             if tlv.tag in hash_map:
@@ -457,5 +479,12 @@ class Image:
                 f"in '{self.image_path}'"
             )
 
-        if not key.verify(self.payload, sig, hash_name=hash_name):
+        k = MLDSAPublic(key)
+        logger.debug('Using "%s" for ML-DSA signature verification', hash_name)
+        k.apply_settings(ml_dsa_mode=mode.value, user_sha=hash_name)
+        if not k.verify(self.payload, sig):
             raise InvalidSignature('Invalid image signature')
+
+    @staticmethod
+    def _tlv_values(*args):
+        return tuple(TLV_VALUES[t] for t in args)

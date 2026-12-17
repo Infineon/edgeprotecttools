@@ -19,7 +19,9 @@ AssetType = Enum(
     value='The type of the provided asset',
     names=[
         ('ASSET_NO_KEY', 0x00),
-        ('ASSET_PLAIN_KEY', 0x01)
+        ('ASSET_PLAIN_KEY', 0x01),
+        ('ASSET_PKG_KEY', 0x02),
+        ('ASSET_AUTOGEN_KEY', 0x100)
     ]
 )
 

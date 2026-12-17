@@ -13,7 +13,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 from .targets import (
-    is_mxs40v1, is_mxs40sv2, is_mxs22, is_traveo_t2g, is_cyw559xx
+    is_mxs40v1, is_mxs40sv2, is_mxs22, is_traveo_t2g, is_cyw559xx, is_helium,
+    is_psb3xxx
 )
 from .api_common import CommonAPI
 
@@ -50,14 +51,21 @@ class ProvisioningPackage:
                     from .api_mxs40sv2 import Mxs40sv2API
                     api_class = Mxs40sv2API
                 elif is_mxs22(target):
-                    from .api_mxs22 import Mxs22API
-                    api_class = Mxs22API
+                    if is_psb3xxx(target):
+                        from .api_psb3xxx import Psb3xxxAPI
+                        api_class = Psb3xxxAPI
+                    else:
+                        from .api_mxs22 import Mxs22API
+                        api_class = Mxs22API
                 elif is_traveo_t2g(target):
                     from .api_traveo_t2g import TraveoT2GAPI
                     api_class = TraveoT2GAPI
                 elif is_cyw559xx(target):
                     from .api_cyw559xx import CYW559xxAPI
                     api_class = CYW559xxAPI
+                elif is_helium(target):
+                    from .api_helium import HeliumAPI
+                    api_class = HeliumAPI
             except KeyError as e:
                 raise ValueError(f'Unknown target "{target}"') from e
 
@@ -69,3 +77,4 @@ class ProvisioningPackage:
 
 class CySecureTools(ProvisioningPackage):
     """An alias to keep the backward compatibility"""
+

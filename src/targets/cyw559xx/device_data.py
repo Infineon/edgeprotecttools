@@ -52,7 +52,7 @@ class DeviceData:
         """Read SOC ID"""
         data_reader = SiliconDataReaderCYW559xx(self.tool)
         soc_id = data_reader.read_soc_id()
-        if soc_id is None:
+        if soc_id is None or soc_id.get('payload_length') == 0:
             logger.error('Unable to read SOC ID')
             return None
         self._print_command(soc_id.get('command_name'), soc_id.get('opcode'))

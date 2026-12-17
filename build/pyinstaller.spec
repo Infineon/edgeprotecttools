@@ -1,17 +1,23 @@
 # -*- mode: python ; coding: utf-8 -*-
 import sys
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 hiddenimports = []
 hiddenimports += collect_submodules('elftools')
+# Modules imported dynamically at runtime (targets, CLI modules)
+hiddenimports += collect_submodules('edgeprotecttools')
 if sys.version_info.major == 3 and sys.version_info.minor == 8:
     hiddenimports += collect_submodules('backports')
 
+# Non-Python package resources (policies, schemas, keys, apps, etc.).
+# Python sources are bundled into the PYZ archive via hiddenimports.
+datas = collect_data_files('edgeprotecttools')
+
 
 a = Analysis(
-    ['../src/src/pyinstaller_wrapper.py'],
+    ['../src/pyinstaller_wrapper.py'],
     pathex=[],
-    datas=[('../src/src', './edgeprotecttools')],
+    datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},

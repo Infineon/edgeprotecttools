@@ -1,6 +1,21 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## 3.0.0
+### Added
+- Support for Pure ML-DSA signature mode for signing and verification
+- Support runtime variable interpolation via the `--set` option in MXS22 JSON configuration files used for provisioning, reprovisioning, and multi-image CBOR commands.
+- Support for `XIP-AES-CCM` encryption key role for XIP encryption with AES-CCM authentication tags
+- Support for ML-DSA signing and verification for `COSE_Sign1` and `COSE_Sign` formats
+- Support for ML-DSA algorithms in the `--algorithm` option of the MXS22 `create-provisioning-packet` command for signing provisioning packets with HSM
+
+### Changed
+- BACKWARDS INCOMPATIBLE: Default ML-DSA signature mode changed from `hash-ml-dsa` to `pure-ml-dsa` for signing and verification commands. Use `sign-image` command with `--ml-dsa-mode hash-ml-dsa` option to use the previous behavior
+
+## 2.4.0
+### Added
+- CYW559xx OEM provisioning accepts `ASSET_AUTOGEN_KEY` for `provisioning_key`
+
 ## 2.3.0
 ### Added
 - Support for PSOC™ Control C3 - PSC3P7xx, PSC3M7xx, PSC3P8xx, PSC3M8xx

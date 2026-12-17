@@ -40,7 +40,7 @@ class TokenMXS22:
         json_validator = TokenJsonValidator(cert_parser)
         validation_status = json_validator.validate(token_type)
         if validation_status != ValidationStatus.OK:
-            return False
+            return None
         token_fields = cert_parser.parse_template(token_type)
         if token_type == 'revoke':
             token = Cose.cose_sign1(token_fields, key, kid=kid)

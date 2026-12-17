@@ -30,9 +30,7 @@ class SwdLoaderPsocC3(SwdLoaderMXS40SV2):
 
     def load_application(self):
         """ Programs application into RAM """
-        lcs = self.target.version_provider.get_lifecycle_stage(self.tool)
-
-        if lcs in self.app.allowed_lcs:
+        if self.lcs in self.app.allowed_lcs:
             logger.info("Programming '%s' application at address 0x%x (%s)",
                         self.app.name, self.app.image_address,
                         self.app.image_path)
@@ -46,13 +44,11 @@ class SwdLoaderPsocC3(SwdLoaderMXS40SV2):
             return ProvisioningStatus.OK
 
         logger.warning("Skip programming '%s' application. The device "
-                       "lifecycle stage is %s", self.app.name, lcs)
+                       "lifecycle stage is %s", self.app.name, self.lcs)
         return ProvisioningStatus.SKIPPED
 
     def load_dlm(self):
-        lcs = self.target.version_provider.get_lifecycle_stage(self.tool)
-
-        if lcs in self.app.allowed_lcs:
+        if self.lcs in self.app.allowed_lcs:
             logger.info("Programming '%s' DLM package (%s)",
                         self.app.name, self.app.dlm_path)
 
@@ -67,12 +63,12 @@ class SwdLoaderPsocC3(SwdLoaderMXS40SV2):
 
             if policy_parser.json and \
                 policy_parser.policy_type() == 'oem_provisioning':
-                status = self.check_ap_config(self.app.dlm_path, lcs)
+                status = self.check_ap_config(self.app.dlm_path)
 
             return status
 
         logger.warning("Skip programming '%s' application. The device "
-                       "lifecycle stage is %s", self.app.name, lcs)
+                       "lifecycle stage is %s", self.app.name, self.lcs)
         return ProvisioningStatus.SKIPPED
 
     def read_app_output(self):
@@ -110,7 +106,7 @@ class SwdLoaderPsocC3(SwdLoaderMXS40SV2):
 
         return result
 
-    def check_ap_config(self, dlm_path, lcs):
+    def check_ap_config(self, dlm_path):
         """Deserialize RAM app input parameters and check AP configuration"""
         status = ProvisioningStatus.OK
         if not self.target.policy_generator:
@@ -126,7 +122,7 @@ class SwdLoaderPsocC3(SwdLoaderMXS40SV2):
             self.target, in_params, None
         )
 
-        if lcs in ('NORMAL_PROVISIONED', 'SECURE'):
+        if self.lcs in ('NORMAL_PROVISIONED', 'SECURE'):
             ap_enable = ApPermission.Enable
             if policy_parser.debug_ap_system() != ap_enable or \
                     policy_parser.debug_sys_secure() != ap_enable:

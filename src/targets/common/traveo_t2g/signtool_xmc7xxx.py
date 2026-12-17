@@ -164,6 +164,7 @@ class SignToolXMC7xxx(SignToolBase):
             'rom_fixed': None,
             'use_random_iv': False,
             'image_addr': 0,
+            'ml_dsa_mode': None
         }
 
         for t, v in self.tlv.items():

@@ -23,6 +23,9 @@ from .....execute.image_signing import MultiImage, SplitTool
 from .....targets.common.mxs22.multi_image.image_meta_item import ImageMetaItem
 from .....targets.common.mxs22.key_validator_mxs22 import KeyValidatorMXS22
 
+from .....core.interpolate import create_interpolation_map, interpolate_data
+
+
 logger = logging.getLogger(__name__)
 
 
@@ -34,11 +37,17 @@ class MultiImageMXS22(MultiImage):
     def __init__(self, input_path, output, **kwargs):
         super().__init__(input_path, output, **kwargs)
         self._template = kwargs.get('template')
+        self._variables = kwargs.get('variables')
 
     @property
     def template(self):
         """Additional image data template path"""
         return os.path.abspath(self._template) if self._template else None
+
+    @property
+    def interpolation_map(self):
+        """Return the interpolation map for template variables"""
+        return create_interpolation_map(self._variables) if self._variables else {}
 
     def load_image(self):
         """Loads input file and splits it into segments"""
@@ -71,6 +80,7 @@ class MultiImageMXS22(MultiImage):
         """
         with open(self.template, 'r', encoding='utf-8') as f:
             meta_data = json.load(f)
+        meta_data = interpolate_data(meta_data, self.interpolation_map)
         meta = meta_data.get('meta')
         addresses = self.meta_addresses(meta)
         if len(segments) < len(addresses):

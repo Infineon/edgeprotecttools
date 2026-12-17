@@ -307,6 +307,10 @@ class RamAppStatusMXS22V2(StatusCodesBase):
                 "status": "CYAPP_IMG_ENCR_KEY_ACCESS_FAILED",
                 "desc": "Image encryption key access failed"
             },
+            0x4500006A: {
+                "status": "CYAPP_PROV_CPUSS_CONFIG_NOT_ALLOWED",
+                "desc": "Provisioning of CPUSS configuration is allowed only in DEVELOPMENT LCS"
+            },
             0x45000070: {
                 "status": "CYAPP_TRX_HEADER_INVALID",
                 "desc": "TRX Header contains invalid parameters"
